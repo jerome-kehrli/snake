@@ -427,6 +427,9 @@ void testTerrain()
 int main(int argc, char** argv)
 {
     const int games = argc > 1 ? std::atoi(argv[1]) : 6;
+    // An optional second argument changes the auto-pilot games, to see how
+    // much the results vary.
+    const uint32_t aiSeed = argc > 2 ? static_cast<uint32_t>(std::atoi(argv[2])) : 4321u;
     const auto t0 = std::chrono::steady_clock::now();
 
     testBasics();
@@ -468,28 +471,32 @@ int main(int argc, char** argv)
     }
     std::printf("manual (random input): 330 games on 11 boards (2 of them with two snakes), invariants OK\n");
 
+    // The bars are about half the median length over many seeds, below the
+    // worst seed seen. The games are not the same on every platform (each
+    // standard library has its own random distributions), so a bar must
+    // hold for any seed, while a broken auto-pilot stays around length 10.
     struct Run { const char* name; const GameConfig* cfg; double minLength; bool storm; };
     const Run runs[] = {
-        { "standard", &standard, 150.0, false },   // well past half of the 18x18 board
-        { "wrap-around", &wrap, 150.0, false },
-        { "19 rocks", &rocks, 100.0, false },
-        { "12x12 wrap + rocks", &small, 60.0, false },
-        { "storm (frogs, lightning)", &standard, 120.0, true },
-        { "3D map", &terrain, 100.0, false },
-        { "3D map + rocks", &terrainRocks, 80.0, false },
-        { "12x12 3D map", &terrainSmall, 50.0, false },
+        { "standard", &standard, 100.0, false },
+        { "wrap-around", &wrap, 100.0, false },
+        { "19 rocks", &rocks, 75.0, false },
+        { "12x12 wrap + rocks", &small, 50.0, false },
+        { "storm (frogs, lightning)", &standard, 75.0, true },
+        { "3D map", &terrain, 75.0, false },
+        { "3D map + rocks", &terrainRocks, 70.0, false },
+        { "12x12 3D map", &terrainSmall, 55.0, false },
         { "3D map in a storm", &terrain, 80.0, true },
-        { "half 3D (ladders)", &half, 80.0, false },
-        { "half 3D + rocks", &halfRocks, 60.0, false },
+        { "half 3D (ladders)", &half, 60.0, false },
+        { "half 3D + rocks", &halfRocks, 40.0, false },
         { "two players", &duel, 15.0, false },
-        { "two players, half 3D", &duelHalf, 8.0, false },
+        { "two players, half 3D", &duelHalf, 6.0, false },
     };
     {
         const Stats manual = play(standard, false, 30, 99, 60 * 600, true);
         check(manual.games == 30, "manual games in a storm");
     }
     for (const Run& r : runs) {
-        const Stats ai = play(*r.cfg, true, games, 4321, 60 * 60 * 30, r.storm);
+        const Stats ai = play(*r.cfg, true, games, aiSeed, 60 * 60 * 30, r.storm);
         const double avgLen = ai.games ? static_cast<double>(ai.totalLength) / ai.games : 0.0;
         const double avgScore = ai.games ? static_cast<double>(ai.totalScore) / ai.games : 0.0;
         std::printf("auto-pilot %-25s %d games, average length %.1f, score %.1f, best %d, "
