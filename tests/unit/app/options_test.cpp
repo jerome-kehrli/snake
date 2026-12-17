@@ -32,7 +32,7 @@ using app::StartMode;
 namespace {
 
 // parse() over "snake" followed by the given arguments.
-Options parse(std::initializer_list<const char*> args)
+Options parse(const std::vector<const char*>& args)
 {
     std::vector<std::string> storage = { "snake" };
     for (const char* a : args) storage.emplace_back(a);
@@ -359,14 +359,17 @@ TEST(StartMode, DisplayAndSoundOptionsDoNotStartAGame)
 
 TEST(StartMode, AnyGameOptionStartsTheAutoPilot)
 {
-    for (std::initializer_list<const char*> args : std::initializer_list<std::initializer_list<const char*>>{
+    // A vector, not nested initializer lists: the inner lists' arrays are
+    // temporaries that Visual Studio frees before the loop body runs.
+    const std::vector<std::vector<const char*>> cases = {
              { "--board", "12" }, { "--speed", "fast" }, { "--map", "flat" }, { "--map3d" }, { "--wrap" },
              { "--rocks", "2" }, { "--no-bonus" }, { "--animals", "off" }, { "--species", "viper" },
              { "--replay", "off" }, { "--seed", "7" }, { "--weather", "snow" }, { "--hour", "22" },
              { "--day-night", "off" }, { "--season", "winter" }, { "--seasons", "off" }, { "--animal", "bear" },
              { "--critter", "mouse" }, { "--critter", "fish" }, { "--life", "bats" }, { "--eagle" }, { "--crow" }, { "--wild-snake" }, { "--flood" },
-             { "--fog" }, { "--frost" }, { "--spindrift" }, { "--weather", "hail" } })
-        EXPECT_EQ(app::startMode(parse(args)), StartMode::Auto) << *args.begin();
+             { "--fog" }, { "--frost" }, { "--spindrift" }, { "--weather", "hail" } };
+    for (const auto& args : cases)
+        EXPECT_EQ(app::startMode(parse(args)), StartMode::Auto) << args.front();
 }
 
 TEST(StartMode, ExplicitModes)
