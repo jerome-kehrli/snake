@@ -256,6 +256,8 @@ add_library(snake_app STATIC
     src/app/options.cpp
     src/app/power.h
     src/app/power.cpp
+    src/app/gl_fallback.h
+    src/app/gl_fallback.cpp
     src/app/image_writer.h
     src/app/image_writer.cpp
     src/app/settings.h
@@ -294,6 +296,46 @@ if(WIN32)
     if(MSVC)
         target_link_options(snake PRIVATE /ENTRY:mainCRTStartup)
     endif()
+endif()
+
+# -----------------------------------------------------------------------------
+# Windows: Mesa's OpenGL, the fallback for computers whose graphics driver has
+# no OpenGL 3.3 (see src/app/gl_fallback.h). From the Mesa builds for Windows
+# of github.com/pal1000/mesa-dist-win; three of its DLLs go to bin/mesa and
+# into the package.
+if(WIN32)
+    option(SNAKE_BUNDLE_MESA "Ship Mesa's OpenGL as a fallback (Windows)" ON)
+endif()
+if(WIN32 AND SNAKE_BUNDLE_MESA)
+    set(SNAKE_MESA_VERSION 26.3.1)
+    set(mesa_name mesa3d-${SNAKE_MESA_VERSION}-release-msvc.7z)
+    set(mesa_sha256 64e84cf13d67dd354640bf443ed0445e6a83afd06a5729f0750b3744d633b3f1)
+    set(mesa_archive ${CMAKE_SOURCE_DIR}/.tools/downloads/${mesa_name})
+    if(NOT EXISTS ${mesa_archive})
+        set(mesa_archive ${CMAKE_BINARY_DIR}/_deps/${mesa_name})
+    endif()
+    if(NOT EXISTS ${mesa_archive})
+        message(STATUS "Downloading Mesa ${SNAKE_MESA_VERSION} for Windows (about 60 MB)")
+        file(DOWNLOAD
+            https://github.com/pal1000/mesa-dist-win/releases/download/${SNAKE_MESA_VERSION}/${mesa_name}
+            ${mesa_archive} EXPECTED_HASH SHA256=${mesa_sha256} TLS_VERIFY ON STATUS mesa_status)
+        list(GET mesa_status 0 mesa_code)
+        if(NOT mesa_code EQUAL 0)
+            file(REMOVE ${mesa_archive})
+            message(FATAL_ERROR "Cannot download Mesa: ${mesa_status} (or configure with -DSNAKE_BUNDLE_MESA=OFF)")
+        endif()
+    endif()
+    set(SNAKE_MESA_DLLS opengl32.dll libgallium_wgl.dll dxil.dll)
+    set(mesa_unpacked ${CMAKE_BINARY_DIR}/_deps/mesa-${SNAKE_MESA_VERSION})
+    if(NOT EXISTS ${mesa_unpacked}/x64/libgallium_wgl.dll)
+        file(ARCHIVE_EXTRACT INPUT ${mesa_archive} DESTINATION ${mesa_unpacked}
+            PATTERNS x64/opengl32.dll x64/libgallium_wgl.dll x64/dxil.dll)
+    endif()
+    set(SNAKE_MESA_FILES)
+    foreach(dll IN LISTS SNAKE_MESA_DLLS)
+        list(APPEND SNAKE_MESA_FILES ${mesa_unpacked}/x64/${dll})
+    endforeach()
+    file(COPY ${SNAKE_MESA_FILES} packaging/windows/mesa/README.txt DESTINATION ${CMAKE_BINARY_DIR}/bin/mesa)
 endif()
 
 # -----------------------------------------------------------------------------

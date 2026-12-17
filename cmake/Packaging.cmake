@@ -11,7 +11,8 @@
 #
 #   Linux   snake-<version>-linux-amd64.tar.gz   portable archive
 #           snake_<version>_amd64.deb            Debian / Ubuntu package
-#   Windows snake-<version>-win64.zip            portable archive, one .exe
+#   Windows snake-<version>-win64.zip            portable archive: the .exe,
+#                                                and Mesa's OpenGL in mesa\
 #
 # The packages hold the game and its documentation only: the tests are not
 # installed.
@@ -21,6 +22,9 @@ include(GNUInstallDirs)
 if(WIN32)
     install(TARGETS snake RUNTIME DESTINATION . COMPONENT game)
     install(FILES README.md DESTINATION . COMPONENT game)
+    if(SNAKE_BUNDLE_MESA)
+        install(FILES ${SNAKE_MESA_FILES} packaging/windows/mesa/README.txt DESTINATION mesa COMPONENT game)
+    endif()
 else()
     install(TARGETS snake RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT game)
     install(FILES README.md DESTINATION ${CMAKE_INSTALL_DATADIR}/doc/snake COMPONENT game)

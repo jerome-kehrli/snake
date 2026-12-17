@@ -58,7 +58,8 @@ Snake - Windows build
   -SkipTests   do not build nor run the tests
   -MinGW       use MinGW-w64 even when Visual Studio is installed
 
-The game ends up in dist\snake.exe (a single file, no DLL needed).
+The game ends up in dist\snake.exe (no DLL needed; dist\mesa is the OpenGL
+fallback for computers whose graphics driver has no OpenGL 3.3).
 "@
     exit 0
 }
@@ -264,6 +265,9 @@ if ($packStatus -ne 0) { Fail "The packaging failed, see above." }
 $dist = Join-Path $Root 'dist'
 New-Item -ItemType Directory -Force -Path $dist | Out-Null
 Copy-Item -Force $exe (Join-Path $dist 'snake.exe')
+# Mesa's OpenGL, used only when the graphics driver has no OpenGL 3.3.
+$mesa = Join-Path $binDir 'mesa'
+if (Test-Path $mesa) { Copy-Item -Recurse -Force $mesa $dist }
 Copy-Item -Force (Join-Path $Root 'README.md') (Join-Path $dist 'README.md')
 Get-ChildItem (Join-Path $buildDir 'packages') -Filter '*.zip' | ForEach-Object {
     Copy-Item -Force $_.FullName $dist

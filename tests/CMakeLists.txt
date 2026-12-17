@@ -121,6 +121,7 @@ snake_test(snake_test_app unit
         unit/app/menu_test.cpp
         unit/app/image_writer_test.cpp
         unit/app/power_test.cpp
+        unit/app/gl_fallback_test.cpp
     LIBS snake_app)
 
 snake_test(snake_test_gl gl

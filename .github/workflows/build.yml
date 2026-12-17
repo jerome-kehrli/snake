@@ -4,7 +4,9 @@
 #  linux     ./snakew: Linux amd64 and Windows x64 (cross compiled, tested
 #            under Wine), every test, the packages
 #  windows   build_windows.bat: native Visual Studio build and tests
-#  coverage  ./snakew coverage: the coverage report
+#  coverage  ./snakew coverage: the coverage report. It takes about 20
+#            minutes, so it runs on Mondays and when started by hand
+#            (Actions > build > Run workflow), not on every push.
 #
 #  The OpenGL tests run on Mesa's software renderer (llvmpipe): no GPU needed.
 # =============================================================================
@@ -14,6 +16,8 @@ on:
   push:
   pull_request:
   workflow_dispatch:
+  schedule:
+    - cron: "0 4 * * 1"
 
 permissions:
   contents: read
@@ -75,6 +79,7 @@ jobs:
           path: build/windows-msvc/reports
 
   coverage:
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
     runs-on: ubuntu-24.04
     env:
       LIBGL_ALWAYS_SOFTWARE: "1"

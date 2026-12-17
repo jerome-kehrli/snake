@@ -39,6 +39,7 @@
 #include "audio/audio.h"
 #include "game/game.h"
 #include "render/gl.h"
+#include "app/gl_fallback.h"
 #include "render/hud.h"
 #include "render/renderer.h"
 #include "render/gpu_profile.h"
@@ -93,9 +94,49 @@ void mouseButtonCallback(GLFWwindow* w, int button, int action, int /*mods*/)
     if (action == GLFW_PRESS) appOf(w)->onMouseButton(button);
 }
 
+std::string g_lastGlfwError;
+
 void errorCallback(int code, const char* description)
 {
     std::fprintf(stderr, "GLFW error %d: %s\n", code, description);
+    g_lastGlfwError = description ? description : "";
+}
+
+// Why no OpenGL 3.3 window could be made: what the driver offers instead,
+// from a hidden window with no version asked, and what usually causes it.
+std::string noGl33Message()
+{
+    const std::string why = g_lastGlfwError;
+    std::string version, renderer;
+    glfwDefaultWindowHints();
+    glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
+    if (GLFWwindow* probe = glfwCreateWindow(64, 64, "probe", nullptr, nullptr)) {
+        glfwMakeContextCurrent(probe);
+        using GetString = const unsigned char* (*)(unsigned int);
+        if (auto get = reinterpret_cast<GetString>(glfwGetProcAddress("glGetString"))) {
+            if (const unsigned char* v = get(GL_VERSION)) version = reinterpret_cast<const char*>(v);
+            if (const unsigned char* r = get(GL_RENDERER)) renderer = reinterpret_cast<const char*>(r);
+        }
+        glfwMakeContextCurrent(nullptr);
+        glfwDestroyWindow(probe);
+    }
+
+    std::string m = "Cannot create an OpenGL 3.3 window: this computer's graphics driver does not offer it.\n\n";
+    if (!renderer.empty()) m += "The driver found: OpenGL " + version + " on " + renderer + ".\n";
+    if (!why.empty()) m += "Reason given: " + why + "\n";
+    m += "\n";
+    if (renderer.find("GDI Generic") != std::string::npos || renderer.find("Basic Render") != std::string::npos) {
+        m += "That is Windows' own OpenGL 1.1, used when no graphics card driver provides OpenGL. "
+             "It happens:\n"
+             "  - in a virtual machine without 3D acceleration (turn it on in the VM settings),\n"
+             "  - over Remote Desktop,\n"
+             "  - when the card runs on \"Microsoft Basic Display Adapter\" (install the card maker's driver),\n"
+             "  - on Windows on ARM: install the \"OpenCL, OpenGL, and Vulkan Compatibility Pack\" "
+             "from the Microsoft Store.";
+    } else {
+        m += "Please install the latest driver from the graphics card maker (AMD, NVIDIA or Intel).";
+    }
+    return m;
 }
 
 // Multisampled offscreen target, for the screenshot mode.
@@ -165,6 +206,7 @@ int main(int argc, char** argv)
     const int height = opt.height > 0 ? opt.height : (offscreen ? 720 : settings.windowH);
 
     glfwSetErrorCallback(errorCallback);
+    if (!app::loadMesaIfAsked()) fatal("Cannot load Mesa's OpenGL (mesa\\opengl32.dll next to the game).");
     if (!glfwInit()) fatal("Cannot initialise the window system (GLFW).");
 
     glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
@@ -176,8 +218,13 @@ int main(int argc, char** argv)
 
     GLFWwindow* window = glfwCreateWindow(width, height, kTitle, nullptr, nullptr);
     if (!window) {
-        fatal("Cannot create an OpenGL 3.3 window.\n\n"
-              "Please make sure the graphics card drivers are installed and up to date.");
+        // No OpenGL 3.3 from the driver: start again on Mesa, if it is there.
+        std::string message = noGl33Message();
+        glfwTerminate();
+        const int code = app::relaunchOnMesa();
+        if (code >= 0) return code;
+        if (app::onMesa()) message += "\n\n(Mesa's OpenGL, the fallback, did not work either.)";
+        fatal(message);
     }
     if (!offscreen && opt.width <= 0) placeWindow(window, settings.windowX, settings.windowY);
     glfwMakeContextCurrent(window);
@@ -186,9 +233,17 @@ int main(int argc, char** argv)
     if (!gl::load(glfwGetProcAddress, &missing))
         fatal(std::string("The OpenGL driver lacks the function ") + (missing ? missing : "?"));
 
-    std::printf("Snake %s - OpenGL %s on %s\n", SNAKE_VERSION,
-                reinterpret_cast<const char*>(glGetString(GL_VERSION)),
-                reinterpret_cast<const char*>(glGetString(GL_RENDERER)));
+    const char* glRenderer = reinterpret_cast<const char*>(glGetString(GL_RENDERER));
+    std::printf("Snake %s - OpenGL %s on %s%s\n", SNAKE_VERSION,
+                reinterpret_cast<const char*>(glGetString(GL_VERSION)), glRenderer,
+                app::onMesa() ? " (Mesa, the fallback)" : "");
+    // Drawn by the processor: the low quality, unless one was asked for. As
+    // with any command line value, it is not saved.
+    if (app::onMesa() && app::softwareRenderer(glRenderer) && opt.quality < 0) settings.quality = 0;
+    if (app::onMesa() && !offscreen) {
+        glfwSetWindowTitle(window, (std::string(kTitle) + " - OpenGL by Mesa ("
+                                    + (glRenderer ? glRenderer : "?") + ")").c_str());
+    }
 
     // Owned by a pointer so that it is destroyed while the GL context lives.
     auto rendererPtr = std::make_unique<render::Renderer>();

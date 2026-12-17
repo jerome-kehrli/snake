@@ -485,10 +485,14 @@ if [ "$PHASE" = coverage ]; then
     if [ "$SKIP_GL" = 0 ]; then run_tests linux-coverage gl; fi
     if [ "$SKIP_IT" = 0 ]; then run_tests linux-coverage integration; fi
     mkdir -p "$REPORTS/coverage"
+    # No "suspicious hits" check: the integration test really runs some lines
+    # billions of times (the snake's self check), more than gcovr believes.
     PYTHONPATH="$TOOLS/python" python3 -m gcovr --root "$ROOT" --object-directory "$ROOT/build/linux-coverage" \
+        "$ROOT/build/linux-coverage" \
         --filter "$ROOT/src/" --exclude-unreachable-branches --exclude-throw-branches \
         --html-details "$REPORTS/coverage/index.html" --cobertura "$REPORTS/coverage/cobertura.xml" \
         --txt-summary --print-summary -j "${JOBS:-4}" --gcov-ignore-parse-errors=negative_hits.warn_once_per_file \
+        --gcov-suspicious-hits-threshold 0 \
         | tail -n 5
     ok "Coverage report: build/reports/coverage/index.html"
     printf '\n%s[INFO] BUILD SUCCESS%s (%ss)\n' "$G$B" "$O" "$(( $(date +%s) - STARTED ))"
@@ -540,7 +544,13 @@ if reach install; then
     done
     # The game itself, ready to play from dist/.
     if [ "$LINUX" = 1 ]; then cp -f "$ROOT/build/$(linux_preset)/bin/snake" "$ROOT/dist/snake"; ok "dist/snake"; fi
-    if [ "$WINDOWS" = 1 ]; then cp -f "$ROOT/build/windows-cross/bin/snake.exe" "$ROOT/dist/snake.exe"; ok "dist/snake.exe"; fi
+    if [ "$WINDOWS" = 1 ]; then
+        cp -f "$ROOT/build/windows-cross/bin/snake.exe" "$ROOT/dist/snake.exe"; ok "dist/snake.exe"
+        # Mesa's OpenGL, for the computers whose driver has no OpenGL 3.3.
+        if [ -d "$ROOT/build/windows-cross/bin/mesa" ]; then
+            rm -rf "$ROOT/dist/mesa"; cp -r "$ROOT/build/windows-cross/bin/mesa" "$ROOT/dist/mesa"; ok "dist/mesa/"
+        fi
+    fi
 fi
 
 if [ "$SKIP_TESTS" = 0 ] && reach test; then

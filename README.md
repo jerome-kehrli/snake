@@ -663,7 +663,9 @@ Double-click **`build_windows.bat`** and that's it. The script:
 1. finds the tools, says what is missing and offers to install it with `winget`;
 2. builds;
 3. runs the unit, OpenGL and integration tests, with JUnit reports in `build\windows-msvc\reports`;
-4. puts the game in **`dist\snake.exe`** (a single file without any DLL, which you can copy anywhere) and the `.zip` package next to it.
+4. puts the game in **`dist\snake.exe`** (no DLL needed, you can copy it anywhere) and the `.zip` package next to it.
+
+**No OpenGL 3.3?** That happens in a virtual machine without 3D acceleration, over Remote Desktop, or when Windows runs the card on "Microsoft Basic Display Adapter". The game then starts again by itself on **Mesa's OpenGL**, from the `mesa` folder next to `snake.exe` (it is in the `.zip` too). Mesa draws with the graphics card through DirectX 12 or Vulkan when it can, otherwise with the processor, at low quality. The window title says when Mesa is used. Set `SNAKE_MESA_GL=1` to use it from the start. Without the `mesa` folder, the message tells what the driver offers and what to do.
 
 What it needs:
 
@@ -671,7 +673,7 @@ What it needs:
 |---|---|
 | Visual Studio 2019, 2022 or 2026 (any edition) **or** the free *Build Tools for Visual Studio*, with the **Desktop development with C++** workload | `winget install --id Microsoft.VisualStudio.2022.BuildTools -e --override "--wait --passive --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"` |
 | CMake 3.21+ | Included in the C++ workload above, otherwise `winget install --id Kitware.CMake -e` |
-| An internet connection, the first time | CMake downloads GLFW, glm, miniaudio and GoogleTest (pinned versions, checked with SHA-256) |
+| An internet connection, the first time | CMake downloads GLFW, glm, miniaudio, GoogleTest and Mesa for Windows (pinned versions, checked with SHA-256) |
 
 MinGW-w64 (MSYS2, w64devkit...) also works: `build_windows.bat -MinGW`.
 Other options: `-Run`, `-NoRun`, `-Clean`, `-DebugBuild`, `-SkipTests`, `-Help`.
