@@ -1,0 +1,35 @@
+# Build output (build_linux.sh, build_windows.bat, or CMake by hand)
+/build/
+/dist/
+/out/
+/cmake-build-*/
+/Testing/
+CMakeCache.txt
+CMakeFiles/
+compile_commands.json
+
+# Compiled files, wherever they end up
+*.o
+*.obj
+*.exe
+*.pdb
+*.ilk
+
+# Settings file, when no user folder is available
+snake_settings.ini
+
+# Editors and IDEs
+/.vs/
+/.vscode/
+/.idea/
+CMakeUserPresets.json
+*.swp
+*~
+
+# Tools downloaded by ./snakew (CMake, Ninja, MinGW, Wine, gcovr)
+/.tools/
+
+# Videos made by record_video.sh
+/video-*.mp4
+/video-*.mp4.*
+/thumbnail-video-*.jpg

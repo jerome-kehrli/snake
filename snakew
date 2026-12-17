@@ -1,0 +1,548 @@
+#!/usr/bin/env bash
+# =============================================================================
+#
+#  Snake - Copyright (c) 2010-2026, niceideas.ch - Jerome Kehrli
+#
+#  You may distribute this code under the terms of the GNU LGPL license
+#  (http://www.gnu.org/licenses/lgpl.html).
+#
+# =============================================================================
+#
+#  snakew - the build of Snake, in the spirit of Maven and its wrapper (mvnw):
+#
+#    ./snakew                 the whole build: both platforms, every test,
+#                             the packages in dist/ (= ./snakew install)
+#    ./snakew test --linux    build and unit test the Linux version only
+#    ./snakew help            phases and options
+#
+#  Like mvnw, it brings its own tools: pinned and checksum-verified versions
+#  of CMake, Ninja, a Windows cross compiler (llvm-mingw) and Wine are
+#  downloaded once into .tools/ when the machine does not have them. Only a
+#  C++ compiler and the X11 headers are needed from the system (and on
+#  Debian / Ubuntu even the headers are fetched, without root).
+#
+#  The phases run in order, each one including the ones before it:
+#
+#    validate   find or download the tools
+#    compile    configure (CMake presets) and build
+#    test       unit tests, and the real OpenGL tests where a context can be
+#               made (Surefire-like JUnit reports in build/reports/)
+#    package    the packages: .tar.gz and .deb for Linux, .zip for Windows
+#    verify     integration tests (whole games), and a smoke test of the
+#               packages (Failsafe-like)
+#    install    copy the packages to dist/
+#
+#  and, on their own:
+#
+#    clean      delete the build folders (not the downloaded tools)
+#    coverage   Linux build with coverage, all tests, HTML report (JaCoCo-like)
+#    tools      only download / show the tools
+# =============================================================================
+
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+TOOLS="$ROOT/.tools"
+REPORTS="$ROOT/build/reports"
+
+# --- Pinned tools (version, URL, SHA-256) ---------------------------------------
+CMAKE_VERSION=4.5.1
+CMAKE_URL="https://github.com/Kitware/CMake/releases/download/v$CMAKE_VERSION/cmake-$CMAKE_VERSION-linux-x86_64.tar.gz"
+CMAKE_SHA256=83b71181fb62b4fe8f26067a9321448572e7a43bd04ff6c7f54a24c33698f16d
+NINJA_VERSION=1.13.2
+NINJA_URL="https://github.com/ninja-build/ninja/releases/download/v$NINJA_VERSION/ninja-linux.zip"
+NINJA_SHA256=5749cbc4e668273514150a80e387a957f933c6ed3f5f11e03fb30955e2bbead6
+MINGW_VERSION=20261202
+MINGW_URL="https://github.com/mstorsjo/llvm-mingw/releases/download/$MINGW_VERSION/llvm-mingw-$MINGW_VERSION-ucrt-ubuntu-22.04-x86_64.tar.xz"
+MINGW_SHA256=a6e2251b0e80035795726afe6b8f5be7c095826ff28434188ce18c4b82f0802b
+WINE_VERSION=11.0
+WINE_URL="https://github.com/Kron4ek/Wine-Builds/releases/download/$WINE_VERSION/wine-$WINE_VERSION-amd64.tar.xz"
+WINE_SHA256=632f2c8e9150841c26d277000e76b82c425cd4564bfb050780705b9d37b2567f
+GCOVR_VERSION=8.4
+
+# --- Options ---------------------------------------------------------------------
+PHASE=install
+LINUX=1
+WINDOWS=1
+BUILD_TYPE=release
+SKIP_TESTS=0
+SKIP_GL=0
+SKIP_IT=0
+OFFLINE=0
+FRESH=0
+JOBS=""
+
+usage() {
+    cat <<'EOF'
+Snake build - Maven style
+
+  ./snakew [phase] [options]
+
+Phases (each one runs the ones before it):
+  validate    find or download the tools (CMake, Ninja, MinGW, Wine)
+  compile     configure and build
+  test        unit tests (+ real OpenGL tests when a context can be made)
+  package     .tar.gz / .deb (Linux), .zip (Windows), in build/<preset>/packages
+  verify      integration tests and package smoke tests
+  install     copy the packages to dist/                         (default)
+
+Other goals:
+  clean       delete build/ (keeps .tools/)
+  coverage    coverage build, all the tests, report in build/reports/coverage
+  tools       download the tools and show which ones are used
+  help        this text
+
+Options:
+  --linux          only the Linux amd64 build
+  --windows        only the Windows x64 build (cross compiled, tested under Wine)
+  --debug          Debug instead of Release
+  --skip-tests     no tests at all (like -DskipTests)
+  --skip-gl        no real OpenGL tests
+  --skip-it        no integration tests
+  --offline        never download anything (like mvn -o)
+  --fresh          configure from scratch
+  -j N             parallel jobs
+
+Reports: build/reports/<preset>/junit-*.xml, build/reports/coverage/index.html
+EOF
+}
+
+GOAL_SET=0
+while [ $# -gt 0 ]; do
+    case "$1" in
+        validate|compile|test|package|verify|install|clean|coverage|tools)
+            PHASE="$1"; GOAL_SET=1 ;;
+        help|-h|--help) usage; exit 0 ;;
+        --linux) LINUX=1; WINDOWS=0 ;;
+        --windows) LINUX=0; WINDOWS=1 ;;
+        --debug) BUILD_TYPE=debug ;;
+        --skip-tests|-DskipTests) SKIP_TESTS=1 ;;
+        --skip-gl) SKIP_GL=1 ;;
+        --skip-it) SKIP_IT=1 ;;
+        --offline|-o) OFFLINE=1 ;;
+        --fresh) FRESH=1 ;;
+        -j) shift; JOBS="$1" ;;
+        -j*) JOBS="${1#-j}" ;;
+        *) echo "Unknown argument: $1"; echo; usage; exit 2 ;;
+    esac
+    shift
+done
+: "$GOAL_SET"
+
+# --- Output ------------------------------------------------------------------------
+if [ -t 1 ]; then
+    B=$'\e[1m'; C=$'\e[36m'; G=$'\e[32m'; Y=$'\e[33m'; R=$'\e[31m'; O=$'\e[0m'
+else
+    B=; C=; G=; Y=; R=; O=
+fi
+STARTED=$(date +%s)
+phase() { printf '\n%s[INFO] --- %s ---%s\n' "$C" "$1" "$O"; }
+info()  { printf '[INFO] %s\n' "$1"; }
+ok()    { printf '[INFO] %s%s%s\n' "$G" "$1" "$O"; }
+warn()  { printf '%s[WARN] %s%s\n' "$Y" "$1" "$O"; }
+die()   {
+    printf '%s[ERROR] %s%s\n' "$R" "$1" "$O"
+    printf '\n%s[INFO] BUILD FAILURE%s (%ss)\n' "$R$B" "$O" "$(( $(date +%s) - STARTED ))"
+    exit 1
+}
+
+rank() {
+    case "$1" in validate) echo 1 ;; compile) echo 2 ;; test) echo 3 ;; package) echo 4 ;;
+                 verify) echo 5 ;; install) echo 6 ;; *) echo 0 ;; esac
+}
+reach() { [ "$(rank "$PHASE")" -ge "$(rank "$1")" ]; }
+
+# --- Downloads -----------------------------------------------------------------------
+fetch() {   # fetch <url> <sha256> <file>
+    local url="$1" sum="$2" file="$3"
+    if [ -f "$file" ] && echo "$sum  $file" | sha256sum -c --status 2>/dev/null; then return 0; fi
+    [ "$OFFLINE" = 1 ] && die "offline, and $(basename "$file") is not in .tools/ yet"
+    info "Downloading $url"
+    mkdir -p "$(dirname "$file")"
+    if command -v curl >/dev/null 2>&1; then
+        curl -fL --retry 3 $( [ -t 1 ] && echo --progress-bar || echo -sS ) -o "$file.part" "$url" || die "download failed: $url"
+    elif command -v wget >/dev/null 2>&1; then
+        wget -q --show-progress -O "$file.part" "$url" || die "download failed: $url"
+    else
+        die "neither curl nor wget is installed"
+    fi
+    echo "$sum  $file.part" | sha256sum -c --status || { rm -f "$file.part"; die "checksum mismatch for $url"; }
+    mv "$file.part" "$file"
+}
+
+unpack() {   # unpack <archive> <dest>: the archive's top folder becomes <dest>
+    local archive="$1" dest="$2" tmp="$2.tmp"
+    rm -rf "$tmp" "$dest"
+    mkdir -p "$tmp"
+    case "$archive" in
+        *.zip) (cd "$tmp" && python3 -c "import sys,zipfile; zipfile.ZipFile(sys.argv[1]).extractall('.')" "$archive") ;;
+        *) tar -xf "$archive" -C "$tmp" ;;
+    esac
+    local inner
+    inner="$(find "$tmp" -mindepth 1 -maxdepth 1)"
+    if [ "$(printf '%s\n' "$inner" | wc -l)" = 1 ] && [ -d "$inner" ]; then mv "$inner" "$dest"; rmdir "$tmp"
+    else mv "$tmp" "$dest"; fi
+}
+
+version_ge() { [ "$(printf '%s\n%s\n' "$2" "$1" | sort -V | head -n1)" = "$2" ]; }
+
+# --- Tools -----------------------------------------------------------------------------
+CMAKE=; CTEST=; CPACK=; NINJA=; MINGW_ROOT=; WINE=; EXTRA_CFLAGS=
+tool_cmake() {
+    local sys; sys="$(command -v cmake || true)"
+    if [ -n "$sys" ]; then
+        local v; v="$("$sys" --version | head -n1 | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' || echo 0)"
+        if version_ge "$v" 3.25.0; then CMAKE="$sys"; fi
+    fi
+    if [ -z "$CMAKE" ]; then
+        if [ ! -x "$TOOLS/cmake-$CMAKE_VERSION/bin/cmake" ]; then
+            fetch "$CMAKE_URL" "$CMAKE_SHA256" "$TOOLS/downloads/cmake-$CMAKE_VERSION.tar.gz"
+            unpack "$TOOLS/downloads/cmake-$CMAKE_VERSION.tar.gz" "$TOOLS/cmake-$CMAKE_VERSION"
+        fi
+        CMAKE="$TOOLS/cmake-$CMAKE_VERSION/bin/cmake"
+    fi
+    CTEST="$(dirname "$CMAKE")/ctest"
+    CPACK="$(dirname "$CMAKE")/cpack"
+    ok "CMake      : $CMAKE ($("$CMAKE" --version | head -n1 | grep -oE '[0-9.]+$'))"
+}
+
+tool_ninja() {
+    NINJA="$(command -v ninja || true)"
+    if [ -z "$NINJA" ]; then
+        if [ ! -x "$TOOLS/ninja-$NINJA_VERSION/ninja" ]; then
+            fetch "$NINJA_URL" "$NINJA_SHA256" "$TOOLS/downloads/ninja-$NINJA_VERSION.zip"
+            unpack "$TOOLS/downloads/ninja-$NINJA_VERSION.zip" "$TOOLS/ninja-$NINJA_VERSION"
+            chmod +x "$TOOLS/ninja-$NINJA_VERSION/ninja"
+        fi
+        NINJA="$TOOLS/ninja-$NINJA_VERSION/ninja"
+    fi
+    export PATH="$(dirname "$NINJA"):$PATH"
+    ok "Ninja      : $NINJA"
+}
+
+tool_compiler() {
+    local cxx="${CXX:-}"
+    if [ -z "$cxx" ]; then
+        for c in c++ g++ clang++; do command -v "$c" >/dev/null 2>&1 && { cxx="$c"; break; }; done
+    fi
+    [ -n "$cxx" ] || missing_system "a C++17 compiler"
+    ok "C++        : $(command -v "$cxx") ($("$cxx" --version | head -n1))"
+    CXX_BIN="$cxx"
+}
+
+X11_PACKAGES="libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libxext-dev libxfixes-dev libxrender-dev x11proto-dev libxkbcommon-dev"
+x11_check() {
+    printf '#include <X11/Xlib.h>\n#include <X11/extensions/Xrandr.h>\n#include <X11/extensions/Xinerama.h>\n#include <X11/Xcursor/Xcursor.h>\n#include <X11/extensions/XInput2.h>\nint main(){return 0;}\n' \
+        | "$CXX_BIN" $1 -x c++ -fsyntax-only - >/dev/null 2>&1
+}
+tool_x11() {
+    if x11_check ""; then ok "X11 headers: system"; return; fi
+    local sysroot="$TOOLS/x11-headers"
+    if [ -d "$sysroot/usr/include/X11" ] && x11_check "-isystem $sysroot/usr/include"; then
+        EXTRA_CFLAGS="-isystem $sysroot/usr/include"
+        ok "X11 headers: $sysroot"
+        return
+    fi
+    # Debian / Ubuntu: the -dev packages hold only headers, they can be
+    # unpacked here without root.
+    if command -v apt-get >/dev/null 2>&1 && command -v dpkg-deb >/dev/null 2>&1 && [ "$OFFLINE" = 0 ]; then
+        info "X11 headers missing: fetching the Debian packages into .tools/ (no root needed)"
+        rm -rf "$TOOLS/debs" "$sysroot"
+        mkdir -p "$TOOLS/debs" "$sysroot"
+        (cd "$TOOLS/debs" && apt-get download $X11_PACKAGES >/dev/null 2>&1) || true
+        for d in "$TOOLS"/debs/*.deb; do [ -f "$d" ] && dpkg-deb -x "$d" "$sysroot"; done
+        if x11_check "-isystem $sysroot/usr/include"; then
+            EXTRA_CFLAGS="-isystem $sysroot/usr/include"
+            ok "X11 headers: $sysroot"
+            return
+        fi
+    fi
+    missing_system "the X11 development headers"
+}
+
+missing_system() {
+    printf '\n%s[ERROR] Missing: %s%s\n\n  Install it with your package manager, then run ./snakew again:\n\n' "$R" "$1" "$O"
+    if command -v apt-get >/dev/null 2>&1; then
+        echo "    sudo apt-get install build-essential libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev"
+    elif command -v dnf >/dev/null 2>&1; then
+        echo "    sudo dnf install gcc-c++ libX11-devel libXrandr-devel libXinerama-devel libXcursor-devel libXi-devel"
+    elif command -v pacman >/dev/null 2>&1; then
+        echo "    sudo pacman -S --needed base-devel libx11 libxrandr libxinerama libxcursor libxi"
+    elif command -v zypper >/dev/null 2>&1; then
+        echo "    sudo zypper install gcc-c++ libX11-devel libXrandr-devel libXinerama-devel libXcursor-devel libXi-devel"
+    else
+        echo "    a C++17 compiler and the X11 development packages (Xlib, Xrandr, Xinerama, Xcursor, XInput2)"
+    fi
+    echo
+    die "missing $1"
+}
+
+tool_mingw() {
+    if command -v x86_64-w64-mingw32-g++-posix >/dev/null 2>&1 || command -v x86_64-w64-mingw32-clang++ >/dev/null 2>&1; then
+        MINGW_ROOT=""
+        ok "MinGW-w64  : system ($(command -v x86_64-w64-mingw32-clang++ x86_64-w64-mingw32-g++-posix | head -n1))"
+        return
+    fi
+    if [ ! -x "$TOOLS/llvm-mingw-$MINGW_VERSION/bin/x86_64-w64-mingw32-clang++" ]; then
+        fetch "$MINGW_URL" "$MINGW_SHA256" "$TOOLS/downloads/llvm-mingw-$MINGW_VERSION.tar.xz"
+        info "Unpacking llvm-mingw"
+        unpack "$TOOLS/downloads/llvm-mingw-$MINGW_VERSION.tar.xz" "$TOOLS/llvm-mingw-$MINGW_VERSION"
+    fi
+    MINGW_ROOT="$TOOLS/llvm-mingw-$MINGW_VERSION"
+    ok "MinGW-w64  : $MINGW_ROOT (llvm-mingw $MINGW_VERSION)"
+}
+
+tool_wine() {
+    WINE="$(command -v wine || command -v wine64 || true)"
+    if [ -z "$WINE" ]; then
+        if [ ! -x "$TOOLS/wine-$WINE_VERSION/bin/wine" ]; then
+            if [ "$OFFLINE" = 1 ]; then warn "Wine       : none (offline): the Windows tests will not run"; return; fi
+            fetch "$WINE_URL" "$WINE_SHA256" "$TOOLS/downloads/wine-$WINE_VERSION.tar.xz"
+            info "Unpacking Wine"
+            unpack "$TOOLS/downloads/wine-$WINE_VERSION.tar.xz" "$TOOLS/wine-$WINE_VERSION"
+        fi
+        WINE="$TOOLS/wine-$WINE_VERSION/bin/wine"
+    fi
+    # A prefix of our own, quiet, without the Mono / Gecko installers.
+    export WINEPREFIX="$TOOLS/wineprefix"
+    export WINEDEBUG=-all
+    export WINEDLLOVERRIDES="mscoree,mshtml=;winemenubuilder.exe=d"
+    if [ ! -f "$WINEPREFIX/system.reg" ]; then
+        info "Creating the Wine prefix (once)"
+        "$WINE" wineboot -i >/dev/null 2>&1 || true
+        "$(dirname "$WINE")/wineserver" -w 2>/dev/null || true
+    fi
+    if "$WINE" cmd /c exit 0 >/dev/null 2>&1; then
+        ok "Wine       : $WINE"
+    else
+        warn "Wine       : $WINE does not start: the Windows tests will not run"
+        WINE=""
+    fi
+}
+
+validate() {
+    phase "validate"
+    tool_cmake
+    tool_ninja
+    if [ "$LINUX" = 1 ] || [ "$PHASE" = coverage ]; then
+        tool_compiler
+        tool_x11
+    fi
+    if [ "$WINDOWS" = 1 ] && [ "$PHASE" != coverage ]; then
+        tool_mingw
+        if [ "$SKIP_TESTS" = 0 ]; then tool_wine; fi
+    fi
+}
+
+# --- Builds ----------------------------------------------------------------------------
+configure_and_build() {   # <preset>
+    local preset="$1" dir="$ROOT/build/$1"
+    local args=(--preset "$preset" -DCMAKE_MAKE_PROGRAM="$NINJA")
+    [ "$FRESH" = 1 ] && args+=(--fresh)
+    case "$preset" in
+        linux-*)
+            # Headers unpacked in .tools/: for the compilers and for find_path().
+            [ -n "$EXTRA_CFLAGS" ] && args+=("-DCMAKE_C_FLAGS=$EXTRA_CFLAGS" "-DCMAKE_CXX_FLAGS=$EXTRA_CFLAGS"
+                                             "-DCMAKE_INCLUDE_PATH=$TOOLS/x11-headers/usr/include") ;;
+        windows-cross)
+            [ -n "$MINGW_ROOT" ] && args+=("-DSNAKE_MINGW_ROOT=$MINGW_ROOT")
+            if [ -n "$WINE" ]; then args+=("-DSNAKE_WINE=$WINE"); else args+=("-USNAKE_WINE" "-DCMAKE_CROSSCOMPILING_EMULATOR="); fi ;;
+    esac
+    [ "$SKIP_TESTS" = 1 ] && args+=(-DSNAKE_BUILD_TESTS=OFF) || args+=(-DSNAKE_BUILD_TESTS=ON)
+    info "Configuring $preset (the first time, the dependencies are downloaded)"
+    "$CMAKE" "${args[@]}" >"$dir.configure.log" 2>&1 || { mkdir -p "$dir"; cat "$dir.configure.log"; die "configure failed ($preset)"; }
+    mkdir -p "$dir" && mv "$dir.configure.log" "$dir/configure.log"
+    info "Building $preset"
+    local bargs=(--build --preset "$preset")
+    [ -n "$JOBS" ] && bargs+=(--parallel "$JOBS")
+    "$CMAKE" "${bargs[@]}" || die "build failed ($preset)"
+    ok "Built $preset"
+}
+
+junit_attr() {   # <file> <attribute>: the value on the <testsuite> element
+    { tr '\n\t' '  ' <"$1" | grep -o '<testsuite[^>]*' | grep -oE " $2=\"[0-9]+\"" | grep -oE '[0-9]+' | head -n1; } 2>/dev/null || true
+}
+
+# Runs the tests of a label, prints a Surefire-like summary.
+TOTAL_RUN=0; TOTAL_FAIL=0; TOTAL_SKIP=0
+run_tests() {   # <preset> <unit|gl|integration>
+    local preset="$1" label="$2" dir="$ROOT/build/$1"
+    local junit="$dir/reports/junit-$label.xml"
+    mkdir -p "$dir/reports"
+    rm -f "$junit"
+    local args=(--preset "$preset-$label")
+    [ -n "$JOBS" ] && args+=(-j "$JOBS")
+    local status=0
+    "$CTEST" "${args[@]}" || status=$?
+    # The JUnit report also goes to build/reports/<preset>/ (CI picks it up).
+    mkdir -p "$REPORTS/$preset"
+    [ -f "$junit" ] && cp "$junit" "$REPORTS/$preset/"
+    local n=0 f=0 s=0
+    if [ -f "$junit" ]; then
+        n=$(junit_attr "$junit" tests)
+        f=$(junit_attr "$junit" failures)
+        s=$(junit_attr "$junit" skipped)
+    fi
+    n=${n:-0}; f=${f:-0}; s=${s:-0}
+    TOTAL_RUN=$((TOTAL_RUN + n)); TOTAL_FAIL=$((TOTAL_FAIL + f)); TOTAL_SKIP=$((TOTAL_SKIP + s))
+    local line="Tests run: $n, Failures: $f, Skipped: $s - $preset ($label)"
+    if [ "$status" != 0 ] || [ "$f" != 0 ]; then
+        printf '%s[ERROR] %s%s\n' "$R" "$line" "$O"
+        die "there are test failures ($preset, $label); see $junit"
+    fi
+    ok "$line"
+}
+
+package() {   # <preset>
+    local preset="$1" dir="$ROOT/build/$1"
+    rm -rf "$dir/packages"
+    "$CPACK" --preset "$preset" >"$dir/cpack.log" 2>&1 || { cat "$dir/cpack.log"; die "packaging failed ($preset)"; }
+    for p in "$dir"/packages/*.{tar.gz,deb,zip}; do
+        if [ -f "$p" ]; then ok "Package: ${p#"$ROOT/"} ($(du -h "$p" | cut -f1))"; fi
+    done
+}
+
+smoke_linux() {
+    local pkg; pkg="$(ls "$ROOT"/build/linux-*/packages/snake-*-linux-amd64.tar.gz 2>/dev/null | head -n1)"
+    [ -n "$pkg" ] || die "no Linux package to verify"
+    local tmp; tmp="$(mktemp -d)"
+    tar -xzf "$pkg" -C "$tmp"
+    local exe; exe="$(find "$tmp" -type f -name snake -perm -u+x | head -n1)"
+    [ -n "$exe" ] || die "the Linux package holds no executable"
+    "$exe" --version >/dev/null 2>&1 || die "the packaged game does not start (--version)"
+    ok "Package smoke test: $(basename "$pkg") starts ($("$exe" --version 2>&1 | head -n1))"
+    rm -rf "$tmp"
+}
+
+smoke_windows() {
+    local pkg; pkg="$(ls "$ROOT"/build/windows-cross/packages/snake-*-win64.zip 2>/dev/null | head -n1)"
+    [ -n "$pkg" ] || die "no Windows package to verify"
+    local listing; listing="$(python3 -c "import sys,zipfile; print('\n'.join(zipfile.ZipFile(sys.argv[1]).namelist()))" "$pkg")"
+    grep -q 'snake.exe$' <<<"$listing" || die "the Windows package holds no snake.exe"
+    # Only system DLLs: the .exe must run on a bare Windows.
+    local tmp; tmp="$(mktemp -d)"
+    python3 -c "import sys,zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])" "$pkg" "$tmp"
+    local exe; exe="$(find "$tmp" -name snake.exe | head -n1)"
+    local dlls; dlls="$(python3 - "$exe" <<'PY'
+import struct, sys
+d = open(sys.argv[1], 'rb').read()
+pe = struct.unpack_from('<I', d, 0x3c)[0]
+nsec = struct.unpack_from('<H', d, pe + 6)[0]
+opt = pe + 24
+imp_rva = struct.unpack_from('<I', d, opt + 112 + 8)[0]
+secs = [struct.unpack_from('<8sIIII', d, opt + struct.unpack_from('<H', d, pe + 20)[0] + 40 * i) for i in range(nsec)]
+def off(rva):
+    for _, vs, va, rs, ro in secs:
+        if va <= rva < va + max(vs, rs): return rva - va + ro
+names = []
+p = off(imp_rva)
+while True:
+    name_rva = struct.unpack_from('<I', d, p + 12)[0]
+    if not name_rva: break
+    o = off(name_rva); names.append(d[o:d.index(b'\0', o)].decode())
+    p += 20
+print(' '.join(sorted(n.upper() for n in names)))
+PY
+)"
+    rm -rf "$tmp"
+    local allowed="KERNEL32.DLL USER32.DLL GDI32.DLL SHELL32.DLL OLE32.DLL MSVCRT.DLL ADVAPI32.DLL WINMM.DLL"
+    for d in $dlls; do
+        case "$d" in API-MS-WIN-*) continue ;; esac
+        grep -qw "$d" <<<"$allowed" || die "snake.exe needs $d, which is not on a bare Windows"
+    done
+    local shown; shown="$(tr ' ' '\n' <<<"$dlls" | sed 's/^API-MS-WIN-CRT-.*/UCRT/' | sort -u | tr '\n' ' ')"
+    ok "Package smoke test: $(basename "$pkg") holds snake.exe, which needs only system DLLs (${shown% })"
+}
+
+linux_preset() { [ "$BUILD_TYPE" = debug ] && echo linux-debug || echo linux-release; }
+
+# --- Goals ------------------------------------------------------------------------------
+if [ "$PHASE" = clean ]; then
+    phase "clean"
+    rm -rf "$ROOT/build"
+    ok "Deleted build/"
+    exit 0
+fi
+
+validate
+if [ "$PHASE" = tools ] || [ "$PHASE" = validate ]; then
+    printf '\n%s[INFO] BUILD SUCCESS%s (%ss)\n' "$G$B" "$O" "$(( $(date +%s) - STARTED ))"
+    exit 0
+fi
+
+if [ "$PHASE" = coverage ]; then
+    phase "coverage"
+    if ! PYTHONPATH="$TOOLS/python" python3 -m gcovr --version >/dev/null 2>&1; then
+        [ "$OFFLINE" = 1 ] && die "gcovr is not in .tools/ yet (offline)"
+        info "Installing gcovr $GCOVR_VERSION into .tools/python"
+        python3 -m pip install --quiet --disable-pip-version-check --target "$TOOLS/python" "gcovr==$GCOVR_VERSION" \
+            || die "could not install gcovr (python3 -m pip is needed)"
+    fi
+    configure_and_build linux-coverage
+    find "$ROOT/build/linux-coverage" -name '*.gcda' -delete
+    run_tests linux-coverage unit
+    if [ "$SKIP_GL" = 0 ]; then run_tests linux-coverage gl; fi
+    if [ "$SKIP_IT" = 0 ]; then run_tests linux-coverage integration; fi
+    mkdir -p "$REPORTS/coverage"
+    PYTHONPATH="$TOOLS/python" python3 -m gcovr --root "$ROOT" --object-directory "$ROOT/build/linux-coverage" \
+        --filter "$ROOT/src/" --exclude-unreachable-branches --exclude-throw-branches \
+        --html-details "$REPORTS/coverage/index.html" --cobertura "$REPORTS/coverage/cobertura.xml" \
+        --txt-summary --print-summary -j "${JOBS:-4}" --gcov-ignore-parse-errors=negative_hits.warn_once_per_file \
+        | tail -n 5
+    ok "Coverage report: build/reports/coverage/index.html"
+    printf '\n%s[INFO] BUILD SUCCESS%s (%ss)\n' "$G$B" "$O" "$(( $(date +%s) - STARTED ))"
+    exit 0
+fi
+
+PRESETS=()
+[ "$LINUX" = 1 ] && PRESETS+=("$(linux_preset)")
+[ "$WINDOWS" = 1 ] && PRESETS+=(windows-cross)
+
+if reach compile; then
+    phase "compile"
+    for p in "${PRESETS[@]}"; do configure_and_build "$p"; done
+fi
+
+if reach test && [ "$SKIP_TESTS" = 0 ]; then
+    phase "test"
+    for p in "${PRESETS[@]}"; do
+        if [ "$p" = windows-cross ] && [ -z "$WINE" ]; then warn "No Wine: the Windows tests are not run"; continue; fi
+        run_tests "$p" unit
+        if [ "$SKIP_GL" = 0 ]; then run_tests "$p" gl; fi
+    done
+fi
+
+if reach package; then
+    phase "package"
+    for p in "${PRESETS[@]}"; do package "$p"; done
+fi
+
+if reach verify; then
+    phase "verify"
+    if [ "$SKIP_TESTS" = 0 ] && [ "$SKIP_IT" = 0 ]; then
+        for p in "${PRESETS[@]}"; do
+            if [ "$p" = windows-cross ] && [ -z "$WINE" ]; then continue; fi
+            run_tests "$p" integration
+        done
+    fi
+    if [ "$LINUX" = 1 ]; then smoke_linux; fi
+    if [ "$WINDOWS" = 1 ]; then smoke_windows; fi
+fi
+
+if reach install; then
+    phase "install"
+    mkdir -p "$ROOT/dist"
+    for p in "${PRESETS[@]}"; do
+        for f in "$ROOT/build/$p"/packages/*.{tar.gz,deb,zip}; do
+            if [ -f "$f" ]; then cp -f "$f" "$ROOT/dist/"; ok "dist/$(basename "$f")"; fi
+        done
+    done
+    # The game itself, ready to play from dist/.
+    if [ "$LINUX" = 1 ]; then cp -f "$ROOT/build/$(linux_preset)/bin/snake" "$ROOT/dist/snake"; ok "dist/snake"; fi
+    if [ "$WINDOWS" = 1 ]; then cp -f "$ROOT/build/windows-cross/bin/snake.exe" "$ROOT/dist/snake.exe"; ok "dist/snake.exe"; fi
+fi
+
+if [ "$SKIP_TESTS" = 0 ] && reach test; then
+    printf '\n[INFO] Results: Tests run: %s, Failures: %s, Skipped: %s\n' "$TOTAL_RUN" "$TOTAL_FAIL" "$TOTAL_SKIP"
+fi
+printf '\n%s[INFO] BUILD SUCCESS%s (%ss)\n' "$G$B" "$O" "$(( $(date +%s) - STARTED ))"

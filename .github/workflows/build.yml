@@ -1,0 +1,87 @@
+# =============================================================================
+#  Snake - continuous integration
+#
+#  linux     ./snakew: Linux amd64 and Windows x64 (cross compiled, tested
+#            under Wine), every test, the packages
+#  windows   build_windows.bat: native Visual Studio build and tests
+#  coverage  ./snakew coverage: the coverage report
+#
+#  The OpenGL tests run on Mesa's software renderer (llvmpipe): no GPU needed.
+# =============================================================================
+name: build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  checks: write
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    env:
+      LIBGL_ALWAYS_SOFTWARE: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - name: System packages (compiler, X11 headers, Mesa)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential libx11-dev libxrandr-dev libxinerama-dev \
+            libxcursor-dev libxi-dev libegl1 libgl1-mesa-dri
+      - name: Cache the tools downloaded by snakew
+        uses: actions/cache@v4
+        with:
+          path: .tools/downloads
+          key: tools-${{ hashFiles('snakew') }}
+      - name: Build, test, package (Linux and Windows)
+        run: ./snakew install
+      - name: Test report
+        if: always()
+        uses: dorny/test-reporter@v1
+        with:
+          name: tests (Linux and Windows under Wine)
+          path: build/reports/**/junit-*.xml
+          reporter: java-junit
+      - uses: actions/upload-artifact@v4
+        with:
+          name: packages
+          path: dist/*
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-reports-linux
+          path: build/reports
+
+  windows:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build, test, package (Visual Studio)
+        shell: pwsh
+        run: ./scripts/build_windows.ps1 -NoRun
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-reports-windows
+          path: build/windows-msvc/reports
+
+  coverage:
+    runs-on: ubuntu-24.04
+    env:
+      LIBGL_ALWAYS_SOFTWARE: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - name: System packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential libx11-dev libxrandr-dev libxinerama-dev \
+            libxcursor-dev libxi-dev libegl1 libgl1-mesa-dri
+      - name: Coverage
+        run: ./snakew coverage
+      - uses: actions/upload-artifact@v4
+        with:
+          name: coverage
+          path: build/reports/coverage

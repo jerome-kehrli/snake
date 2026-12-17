@@ -1,0 +1,617 @@
+{
+  "version": 6,
+  "cmakeMinimumRequired": {
+    "major": 3,
+    "minor": 25,
+    "patch": 0
+  },
+  "configurePresets": [
+    {
+      "name": "base",
+      "hidden": true,
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "cacheVariables": {
+        "SNAKE_BUILD_TESTS": "ON",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON"
+      }
+    },
+    {
+      "name": "linux-release",
+      "displayName": "Linux amd64, Release",
+      "inherits": "base",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Linux"
+      },
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release"
+      }
+    },
+    {
+      "name": "linux-debug",
+      "displayName": "Linux amd64, Debug",
+      "inherits": "base",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Linux"
+      },
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug"
+      }
+    },
+    {
+      "name": "linux-coverage",
+      "displayName": "Linux amd64, Debug with coverage",
+      "inherits": "base",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Linux"
+      },
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "SNAKE_COVERAGE": "ON",
+        "SNAKE_SELFTEST_GAMES": "1"
+      }
+    },
+    {
+      "name": "windows-cross",
+      "displayName": "Windows x64 from Linux (MinGW-w64, tests under Wine)",
+      "inherits": "base",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Linux"
+      },
+      "toolchainFile": "${sourceDir}/cmake/toolchains/mingw-w64-x86_64.cmake",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release"
+      }
+    },
+    {
+      "name": "windows-msvc",
+      "displayName": "Windows x64, Visual Studio",
+      "generator": "Visual Studio 17 2022",
+      "architecture": "x64",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Windows"
+      },
+      "cacheVariables": {
+        "SNAKE_BUILD_TESTS": "ON"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "linux-release",
+      "configurePreset": "linux-release"
+    },
+    {
+      "name": "linux-debug",
+      "configurePreset": "linux-debug"
+    },
+    {
+      "name": "linux-coverage",
+      "configurePreset": "linux-coverage"
+    },
+    {
+      "name": "windows-cross",
+      "configurePreset": "windows-cross"
+    },
+    {
+      "name": "windows-msvc",
+      "configurePreset": "windows-msvc",
+      "configuration": "Release"
+    }
+  ],
+  "testPresets": [
+    {
+      "name": "linux-release-unit",
+      "displayName": "unit tests",
+      "filter": {
+        "include": {
+          "label": "^unit$"
+        }
+      },
+      "configurePreset": "linux-release",
+      "execution": {
+        "noTestsAction": "error",
+        "jobs": 8,
+        "timeout": 900
+      },
+      "output": {
+        "outputOnFailure": true,
+        "shortProgress": true,
+        "outputJUnitFile": "reports/junit-unit.xml"
+      }
+    },
+    {
+      "name": "linux-release-gl",
+      "displayName": "real OpenGL tests",
+      "filter": {
+        "include": {
+          "label": "^gl$"
+        }
+      },
+      "configurePreset": "linux-release",
+      "execution": {
+        "noTestsAction": "error",
+        "jobs": 8,
+        "timeout": 900
+      },
+      "output": {
+        "outputOnFailure": true,
+        "shortProgress": true,
+        "outputJUnitFile": "reports/junit-gl.xml"
+      }
+    },
+    {
+      "name": "linux-release-integration",
+      "displayName": "integration tests",
+      "filter": {
+        "include": {
+          "label": "^integration$"
+        }
+      },
+      "configurePreset": "linux-release",
+      "execution": {
+        "noTestsAction": "error",
+        "jobs": 8,
+        "timeout": 900
+      },
+      "output": {
+        "outputOnFailure": true,
+        "shortProgress": true,
+        "outputJUnitFile": "reports/junit-integration.xml"
+      }
+    },
+    {
+      "name": "linux-release-all",
+      "displayName": "all the tests",
+      "configurePreset": "linux-release",
+      "execution": {
+        "noTestsAction": "error",
+        "jobs": 8,
+        "timeout": 900
+      },
+      "output": {
+        "outputOnFailure": true,
+        "shortProgress": true,
+        "outputJUnitFile": "reports/junit-all.xml"
+      }
+    },
+    {
+      "name": "linux-debug-unit",
+      "displayName": "unit tests",
+      "filter": {
+        "include": {
+          "label": "^unit$"
+        }
+      },
+      "configurePreset": "linux-debug",
+      "execution": {
+        "noTestsAction": "error",
+        "jobs": 8,
+        "timeout": 900
+      },
+      "output": {
+        "outputOnFailure": true,
+        "shortProgress": true,
+        "outputJUnitFile": "reports/junit-unit.xml"
+      }
+    },
+    {
+      "name": "linux-debug-gl",
+      "displayName": "real OpenGL tests",
+      "filter": {
+        "include": {
+          "label": "^gl$"
+        }
+      },
+      "configurePreset": "linux-debug",
+      "execution": {
+        "noTestsAction": "error",
+        "jobs": 8,
+        "timeout": 900
+      },
+      "output": {
+        "outputOnFailure": true,
+        "shortProgress": true,
+        "outputJUnitFile": "reports/junit-gl.xml"
+      }
+    },
+    {
+      "name": "linux-debug-integration",
+      "displayName": "integration tests",
+      "filter": {
+        "include": {
+          "label": "^integration$"
+        }
+      },
+      "configurePreset": "linux-debug",
+      "execution": {
+        "noTestsAction": "error",
+        "jobs": 8,
+        "timeout": 900
+      },
+      "output": {
+        "outputOnFailure": true,
+        "shortProgress": true,
+        "outputJUnitFile": "reports/junit-integration.xml"
+      }
+    },
+    {
+      "name": "linux-debug-all",
+      "displayName": "all the tests",
+      "configurePreset": "linux-debug",
+      "execution": {
+        "noTestsAction": "error",
+        "jobs": 8,
+        "timeout": 900
+      },
+      "output": {
+        "outputOnFailure": true,
+        "shortProgress": true,
+        "outputJUnitFile": "reports/junit-all.xml"
+      }
+    },
+    {
+      "name": "linux-coverage-unit",
+      "displayName": "unit tests",
+      "filter": {
+        "include": {
+          "label": "^unit$"
+        }
+      },
+      "configurePreset": "linux-coverage",
+      "execution": {
+        "noTestsAction": "error",
+        "jobs": 8,
+        "timeout": 900
+      },
+      "output": {
+        "outputOnFailure": true,
+        "shortProgress": true,
+        "outputJUnitFile": "reports/junit-unit.xml"
+      }
+    },
+    {
+      "name": "linux-coverage-gl",
+      "displayName": "real OpenGL tests",
+      "filter": {
+        "include": {
+          "label": "^gl$"
+        }
+      },
+      "configurePreset": "linux-coverage",
+      "execution": {
+        "noTestsAction": "error",
+        "jobs": 8,
+        "timeout": 900
+      },
+      "output": {
+        "outputOnFailure": true,
+        "shortProgress": true,
+        "outputJUnitFile": "reports/junit-gl.xml"
+      }
+    },
+    {
+      "name": "linux-coverage-integration",
+      "displayName": "integration tests",
+      "filter": {
+        "include": {
+          "label": "^integration$"
+        }
+      },
+      "configurePreset": "linux-coverage",
+      "execution": {
+        "noTestsAction": "error",
+        "jobs": 8,
+        "timeout": 900
+      },
+      "output": {
+        "outputOnFailure": true,
+        "shortProgress": true,
+        "outputJUnitFile": "reports/junit-integration.xml"
+      }
+    },
+    {
+      "name": "linux-coverage-all",
+      "displayName": "all the tests",
+      "configurePreset": "linux-coverage",
+      "execution": {
+        "noTestsAction": "error",
+        "jobs": 8,
+        "timeout": 900
+      },
+      "output": {
+        "outputOnFailure": true,
+        "shortProgress": true,
+        "outputJUnitFile": "reports/junit-all.xml"
+      }
+    },
+    {
+      "name": "windows-cross-unit",
+      "displayName": "unit tests",
+      "filter": {
+        "include": {
+          "label": "^unit$"
+        }
+      },
+      "configurePreset": "windows-cross",
+      "execution": {
+        "noTestsAction": "error",
+        "jobs": 8,
+        "timeout": 900
+      },
+      "output": {
+        "outputOnFailure": true,
+        "shortProgress": true,
+        "outputJUnitFile": "reports/junit-unit.xml"
+      }
+    },
+    {
+      "name": "windows-cross-gl",
+      "displayName": "real OpenGL tests",
+      "filter": {
+        "include": {
+          "label": "^gl$"
+        }
+      },
+      "configurePreset": "windows-cross",
+      "execution": {
+        "noTestsAction": "error",
+        "jobs": 8,
+        "timeout": 900
+      },
+      "output": {
+        "outputOnFailure": true,
+        "shortProgress": true,
+        "outputJUnitFile": "reports/junit-gl.xml"
+      }
+    },
+    {
+      "name": "windows-cross-integration",
+      "displayName": "integration tests",
+      "filter": {
+        "include": {
+          "label": "^integration$"
+        }
+      },
+      "configurePreset": "windows-cross",
+      "execution": {
+        "noTestsAction": "error",
+        "jobs": 8,
+        "timeout": 900
+      },
+      "output": {
+        "outputOnFailure": true,
+        "shortProgress": true,
+        "outputJUnitFile": "reports/junit-integration.xml"
+      }
+    },
+    {
+      "name": "windows-cross-all",
+      "displayName": "all the tests",
+      "configurePreset": "windows-cross",
+      "execution": {
+        "noTestsAction": "error",
+        "jobs": 8,
+        "timeout": 900
+      },
+      "output": {
+        "outputOnFailure": true,
+        "shortProgress": true,
+        "outputJUnitFile": "reports/junit-all.xml"
+      }
+    },
+    {
+      "name": "windows-msvc-unit",
+      "displayName": "unit tests",
+      "filter": {
+        "include": {
+          "label": "^unit$"
+        }
+      },
+      "configurePreset": "windows-msvc",
+      "execution": {
+        "noTestsAction": "error",
+        "jobs": 8,
+        "timeout": 900
+      },
+      "configuration": "Release",
+      "output": {
+        "outputOnFailure": true,
+        "shortProgress": true,
+        "outputJUnitFile": "reports/junit-unit.xml"
+      }
+    },
+    {
+      "name": "windows-msvc-gl",
+      "displayName": "real OpenGL tests",
+      "filter": {
+        "include": {
+          "label": "^gl$"
+        }
+      },
+      "configurePreset": "windows-msvc",
+      "execution": {
+        "noTestsAction": "error",
+        "jobs": 8,
+        "timeout": 900
+      },
+      "configuration": "Release",
+      "output": {
+        "outputOnFailure": true,
+        "shortProgress": true,
+        "outputJUnitFile": "reports/junit-gl.xml"
+      }
+    },
+    {
+      "name": "windows-msvc-integration",
+      "displayName": "integration tests",
+      "filter": {
+        "include": {
+          "label": "^integration$"
+        }
+      },
+      "configurePreset": "windows-msvc",
+      "execution": {
+        "noTestsAction": "error",
+        "jobs": 8,
+        "timeout": 900
+      },
+      "configuration": "Release",
+      "output": {
+        "outputOnFailure": true,
+        "shortProgress": true,
+        "outputJUnitFile": "reports/junit-integration.xml"
+      }
+    },
+    {
+      "name": "windows-msvc-all",
+      "displayName": "all the tests",
+      "configurePreset": "windows-msvc",
+      "execution": {
+        "noTestsAction": "error",
+        "jobs": 8,
+        "timeout": 900
+      },
+      "configuration": "Release",
+      "output": {
+        "outputOnFailure": true,
+        "shortProgress": true,
+        "outputJUnitFile": "reports/junit-all.xml"
+      }
+    }
+  ],
+  "packagePresets": [
+    {
+      "name": "linux-release",
+      "configurePreset": "linux-release"
+    },
+    {
+      "name": "windows-cross",
+      "configurePreset": "windows-cross"
+    },
+    {
+      "name": "windows-msvc",
+      "configurePreset": "windows-msvc",
+      "configurations": [
+        "Release"
+      ]
+    }
+  ],
+  "workflowPresets": [
+    {
+      "name": "linux-release",
+      "steps": [
+        {
+          "type": "configure",
+          "name": "linux-release"
+        },
+        {
+          "type": "build",
+          "name": "linux-release"
+        },
+        {
+          "type": "test",
+          "name": "linux-release-unit"
+        },
+        {
+          "type": "test",
+          "name": "linux-release-gl"
+        },
+        {
+          "type": "test",
+          "name": "linux-release-integration"
+        },
+        {
+          "type": "package",
+          "name": "linux-release"
+        }
+      ]
+    },
+    {
+      "name": "windows-cross",
+      "steps": [
+        {
+          "type": "configure",
+          "name": "windows-cross"
+        },
+        {
+          "type": "build",
+          "name": "windows-cross"
+        },
+        {
+          "type": "test",
+          "name": "windows-cross-unit"
+        },
+        {
+          "type": "test",
+          "name": "windows-cross-gl"
+        },
+        {
+          "type": "test",
+          "name": "windows-cross-integration"
+        },
+        {
+          "type": "package",
+          "name": "windows-cross"
+        }
+      ]
+    },
+    {
+      "name": "windows-msvc",
+      "steps": [
+        {
+          "type": "configure",
+          "name": "windows-msvc"
+        },
+        {
+          "type": "build",
+          "name": "windows-msvc"
+        },
+        {
+          "type": "test",
+          "name": "windows-msvc-unit"
+        },
+        {
+          "type": "test",
+          "name": "windows-msvc-gl"
+        },
+        {
+          "type": "test",
+          "name": "windows-msvc-integration"
+        },
+        {
+          "type": "package",
+          "name": "windows-msvc"
+        }
+      ]
+    },
+    {
+      "name": "linux-coverage",
+      "steps": [
+        {
+          "type": "configure",
+          "name": "linux-coverage"
+        },
+        {
+          "type": "build",
+          "name": "linux-coverage"
+        },
+        {
+          "type": "test",
+          "name": "linux-coverage-all"
+        }
+      ]
+    }
+  ]
+}

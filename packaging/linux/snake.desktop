@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Snake
+Comment=A 3D snake game in modern OpenGL
+Exec=snake
+Terminal=false
+Categories=Game;ArcadeGame;
