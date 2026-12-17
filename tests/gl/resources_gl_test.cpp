@@ -114,13 +114,12 @@ protected:
 
     void TearDown() override
     {
+        if (!GlContext::get()) return;   // skipped: there is no GL to call
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
         glUseProgram(0);
         glDisable(GL_DEPTH_TEST);
         target_.reset();
-        if (GlContext::get()) {
-            EXPECT_TRUE(glErrors().empty());
-        }
+        EXPECT_TRUE(glErrors().empty());
     }
 
     void begin()
@@ -379,10 +378,9 @@ protected:
 
     void TearDown() override
     {
+        if (!GlContext::get()) return;   // skipped: there is no GL to call
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
-        if (GlContext::get()) {
-            EXPECT_TRUE(glErrors().empty());
-        }
+        EXPECT_TRUE(glErrors().empty());
     }
 
     // The scene buffer of that size, cleared to `color`.

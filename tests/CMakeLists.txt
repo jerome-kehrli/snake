@@ -54,11 +54,15 @@ function(snake_test name label)
     add_executable(${name} ${T_SOURCES})
     target_link_libraries(${name} PRIVATE ${T_LIBS} snake_test_support GTest::gmock GTest::gtest_main)
     target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/src ${PROJECT_SOURCE_DIR}/third_party)
+    target_compile_definitions(${name} PRIVATE SNAKE_SOURCE_ROOT="${PROJECT_SOURCE_DIR}")
     snake_warnings(${name})
     snake_coverage(${name})
     snake_static_runtime(${name})
     if(NOT T_TIMEOUT)
         set(T_TIMEOUT 120)
+    endif()
+    if(SNAKE_COVERAGE)
+        math(EXPR T_TIMEOUT "${T_TIMEOUT} * 5")   # unoptimized and instrumented: much slower
     endif()
     # PRE_TEST: the tests are listed when CTest runs, not at build time, so
     # that a cross build (Windows tests under Wine) builds without running.
@@ -137,4 +141,9 @@ snake_static_runtime(snake_selftest)
 # build plays far slower, and one game already reaches all the code).
 set(SNAKE_SELFTEST_GAMES 3 CACHE STRING "Games per setup in the integration test")
 add_test(NAME integration.selftest COMMAND snake_selftest ${SNAKE_SELFTEST_GAMES})
-set_tests_properties(integration.selftest PROPERTIES LABELS integration TIMEOUT 900)
+if(SNAKE_COVERAGE)
+    set(SNAKE_SELFTEST_TIMEOUT 5400)   # unoptimized and instrumented: about 40 minutes
+else()
+    set(SNAKE_SELFTEST_TIMEOUT 900)
+endif()
+set_tests_properties(integration.selftest PROPERTIES LABELS integration TIMEOUT ${SNAKE_SELFTEST_TIMEOUT})

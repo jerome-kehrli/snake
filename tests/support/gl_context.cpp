@@ -99,7 +99,9 @@ public:
             const EGLint configAttribs[] = { kRenderableType, kOpenGLBit, kNone };
             EGLConfig config = nullptr;
             EGLint n = 0;
-            if (!e.chooseConfig(dpy, configAttribs, &config, 1, &n) || n < 1) continue;
+            // Headless software rendering may offer no config at all: then a
+            // context without one (EGL_KHR_no_config_context, config null).
+            if (!e.chooseConfig(dpy, configAttribs, &config, 1, &n) || n < 1) config = nullptr;
             const EGLint ctxAttribs[] = { kMajor, 3, kMinor, 3, kProfileMask, kCoreBit, kNone };
             EGLContext ctx = e.createContext(dpy, config, nullptr, ctxAttribs);
             if (!ctx) continue;

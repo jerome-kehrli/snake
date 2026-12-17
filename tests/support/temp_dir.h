@@ -15,6 +15,7 @@
 #include <atomic>
 #include <chrono>
 #include <filesystem>
+#include <random>
 #include <string>
 #include <system_error>
 
@@ -23,11 +24,18 @@ class TempDir
 public:
     TempDir()
     {
+        // Tests run in parallel processes: a random name, and a folder that
+        // must not exist yet (create_directory() is false if it does), so two
+        // of them can never share it.
         static std::atomic<int> counter{ 0 };
-        const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
-        path_ = std::filesystem::temp_directory_path()
-            / ("snake-test-" + std::to_string(stamp) + "-" + std::to_string(counter++));
-        std::filesystem::create_directories(path_);
+        std::random_device random;
+        const std::filesystem::path base = std::filesystem::temp_directory_path();
+        for (;;) {
+            const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+            path_ = base / ("snake-test-" + std::to_string(random()) + "-" + std::to_string(stamp) + "-"
+                            + std::to_string(counter++));
+            if (std::filesystem::create_directory(path_)) break;
+        }
     }
     ~TempDir()
     {

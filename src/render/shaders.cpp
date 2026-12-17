@@ -15,6 +15,9 @@ namespace render::shaders {
 
 namespace {
 
+// Visual C++ takes no string literal over 16 KB: the long sources below are
+// cut into several raw literals, which the compiler joins back together.
+
 // Shared by every lit surface: noise, lights, shadows, fog and tone mapping.
 const char* const kCommon = R"GLSL(
 uniform vec3 uCameraPos;
@@ -308,7 +311,8 @@ vec4 skyClouds(vec3 dir)
     float mu = dot(dir, L);
     float phase = 0.6 + 1.5 * pow(max(mu, 0.0), 6.0) + 0.2 * mu;
     float gloom = clamp(uClouds * 0.55 + uRain * 0.45, 0.0, 1.0);
-    vec3 amb = mix(uFogColor, uZenithColor, 0.4) * mix(0.95, 0.42, gloom);
+)GLSL"
+R"GLSL(    vec3 amb = mix(uFogColor, uZenithColor, 0.4) * mix(0.95, 0.42, gloom);
     float flashAz = pow(max(dot(h2, uSkyFlash.xy), 0.0), 3.0);
     vec3 flashCol = vec3(0.75, 0.80, 1.0) * uSkyFlash.w * (0.3 + 1.6 * flashAz);
     vec3 acc = vec3(0.0);
@@ -1090,7 +1094,8 @@ void appleSkin(vec3 L, inout vec3 albedo, inout float shin, inout float spec, in
     albedo = col;
     shin = 70.0;
     spec = 0.7;
-    ao *= mix(0.4, 1.0, (1.0 - smoothstep(0.75, 0.98, h)));
+)GLSL"
+R"GLSL(    ao *= mix(0.4, 1.0, (1.0 - smoothstep(0.75, 0.98, h)));
 }
 
 void groundSurface(vec3 P, inout vec3 albedo, inout vec3 N, inout float shin, inout float spec,
@@ -1357,7 +1362,8 @@ void foliage(inout vec3 albedo, inout float shin, inout float spec, inout float 
         col = col * (uSeason.x + uSeason.y) + au * uSeason.z + wi * uSeason.w;
         float face = hash12(floor(vNormal.xy * 40.0) + floor(vLocalPos.z * 5.0) * 3.7);
         col = mix(col, srgb(vec3(1.0, 0.74, 0.84)), step(0.72, face) * uSeason.x);
-        if (face < (uSeason.w - 0.3) * 1.2) discard;   // the crown thins out in winter
+)GLSL"
+R"GLSL(        if (face < (uSeason.w - 0.3) * 1.2) discard;   // the crown thins out in winter
     } else {
         col *= 1.0 - 0.2 * uSeason.w;
     }
@@ -1609,7 +1615,8 @@ void main()
         spec = 0.35;
     }
     else if (uMaterial == 6) {
-        albedo = srgb(vec3(0.36, 0.23, 0.10)) * (0.8 + 0.3 * noise(vUV * vec2(4.0, 30.0)));
+)GLSL"
+R"GLSL(        albedo = srgb(vec3(0.36, 0.23, 0.10)) * (0.8 + 0.3 * noise(vUV * vec2(4.0, 30.0)));
         shin = 10.0;
         spec = 0.1;
     }
@@ -1836,7 +1843,8 @@ void main()
         col += srgb(vec3(1.0, 0.35, 0.05)) * crack * uColor.r * 4.0;
     }
     if (uMaterial == 3) {
-        // Eyeshine at night.
+)GLSL"
+R"GLSL(        // Eyeshine at night.
         vec3 V = normalize(uCameraPos - P);
         col += vec3(0.9, 0.8, 0.45) * uNight * 0.5 * pow(max(dot(N, V), 0.0), 6.0);
     }

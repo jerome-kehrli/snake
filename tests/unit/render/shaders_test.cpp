@@ -12,6 +12,7 @@
 
 #include <gtest/gtest.h>
 
+#include <fstream>
 #include <iterator>
 #include <map>
 #include <regex>
@@ -22,6 +23,29 @@
 #include "render/shaders.h"
 
 namespace sh = render::shaders;
+
+// Visual C++ refuses a string literal longer than 16380 bytes (error C2026):
+// the long GLSL sources are made of several raw literals, joined by the
+// compiler. Checked on the source file itself, since GCC and Clang accept
+// them whatever their length.
+TEST(ShaderSources, NoStringLiteralIsTooLongForVisualCpp)
+{
+    std::ifstream in(SNAKE_SOURCE_ROOT "/src/render/shaders.cpp", std::ios::binary);
+    if (!in) GTEST_SKIP() << "the sources are not at hand";
+    const std::string src((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    const std::string open = "R\"GLSL(", close = ")GLSL\"";
+    size_t at = 0;
+    int literals = 0;
+    while ((at = src.find(open, at)) != std::string::npos) {
+        const size_t begin = at + open.size();
+        const size_t end = src.find(close, begin);
+        ASSERT_NE(end, std::string::npos);
+        EXPECT_LE(end - begin, 16000u) << "a raw literal starting at byte " << at;
+        ++literals;
+        at = end + close.size();
+    }
+    EXPECT_GT(literals, 10);
+}
 
 namespace {
 

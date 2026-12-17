@@ -350,6 +350,7 @@ configure_and_build() {   # <preset>
     esac
     [ "$SKIP_TESTS" = 1 ] && args+=(-DSNAKE_BUILD_TESTS=OFF) || args+=(-DSNAKE_BUILD_TESTS=ON)
     info "Configuring $preset (the first time, the dependencies are downloaded)"
+    mkdir -p "$(dirname "$dir")"   # build/ does not exist yet in a fresh clone
     "$CMAKE" "${args[@]}" >"$dir.configure.log" 2>&1 || { mkdir -p "$dir"; cat "$dir.configure.log"; die "configure failed ($preset)"; }
     mkdir -p "$dir" && mv "$dir.configure.log" "$dir/configure.log"
     info "Building $preset"
