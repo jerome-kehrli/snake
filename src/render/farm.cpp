@@ -529,8 +529,13 @@ Pose pose(const Animal& a, float time)
     float neck = glm::mix(k.neckRest, grazePitch(a.species), g) + 0.03f * g * std::sin(time * 5.0f + a.seed * 20.0f);
     neck = glm::mix(neck, k.neckRest + 0.1f, lie);
     const float headPitch = glm::mix(k.headRest, k.headGraze, g);
+    // A head shake against the flies; a horse tosses its head up instead.
+    const float sh = a.shake * (1.0f - lie);
+    if (a.species == Species::Horse) neck -= 0.35f * sh * std::sin(kPi * (1.0f - a.shake));
+    const float roll = sh * (a.species == Species::Horse ? 0.12f : 0.3f) * std::sin(time * 22.0f + a.seed * 9.0f);
     glm::mat4 n = glm::translate(b, k.neckBase);
     n = glm::rotate(n, a.look * (1.0f - g), glm::vec3(0, 0, 1));
+    n = glm::rotate(n, roll, glm::vec3(1, 0, 0));
     p.neck = rotY(n, neck);
     p.head = rotY(glm::translate(p.neck, k.poll), headPitch);
     // The tail: swaying, and flicked now and then (flies).
@@ -597,9 +602,11 @@ bool Herd::pathClear(const Animal& a, const glm::vec2& from, const glm::vec2& to
 
 bool Herd::pickTarget(Animal& a, float minDist, float maxDist)
 {
-    for (int tries = 0; tries < 30; ++tries) {
-        const float ang = a.yaw + rnd(-2.4f, 2.4f);
-        const glm::vec2 t = a.pos + glm::vec2(std::cos(ang), std::sin(ang)) * rnd(minDist, maxDist);
+    // Rather ahead; facing a fence or a corner, it turns round.
+    for (int tries = 0; tries < 60; ++tries) {
+        const float ang = a.yaw + (tries < 30 ? rnd(-2.4f, 2.4f) : rnd(-kPi, kPi));
+        const float lo = tries < 30 ? minDist : 0.5f * minDist;
+        const glm::vec2 t = a.pos + glm::vec2(std::cos(ang), std::sin(ang)) * rnd(lo, std::max(lo, maxDist));
         if (allowed(a, t) && pathClear(a, a.pos, t)) {
             a.target = t;
             return true;
@@ -657,6 +664,7 @@ void Herd::init(const scenery::Layout& l, const glm::vec2& boardHalf, const std:
         a.graze = a.act == Animal::Act::Graze ? 1.0f : 0.0f;
         a.timer = rnd(1.0f, 8.0f);
         a.flickTimer = rnd(1.0f, 6.0f);
+        a.shakeTimer = rnd(3.0f, 20.0f);
         animals_.push_back(a);
     };
     // Black and white, or brown cows.
@@ -676,29 +684,42 @@ void Herd::decide(size_t i, const Conditions& c)
     Animal& a = animals_[i];
     const Skeleton& k = skeleton(a.species);
     const float wet = std::max(c.rain, 0.7f * c.snow);
-    const float trotP = a.species == Species::Horse && wet < 0.2f ? 0.08f : 0.0f;
-    const float walkP = 0.3f * (1.0f - 0.75f * wet);
-    const float standP = 0.18f + 0.4f * wet;
+    // By a dry day they move about a good deal; in the rain much less.
+    const float trotP = a.species == Species::Horse && wet < 0.2f ? 0.13f : 0.0f;
+    const float walkP = 0.42f * (1.0f - 0.75f * wet);
+    const float standP = 0.14f + 0.4f * wet;
     const float r = rnd(0.0f, 1.0f);
     (void)k;
+    // The others of its kind may come along: most sheep, some cows, the
+    // other horse (to trot together).
+    auto followers = [&](Animal::Act act, float chance) {
+        for (size_t j = 0; j < animals_.size(); ++j) {
+            Animal& o = animals_[j];
+            if (j == i || o.species != a.species || o.pen != a.pen || o.lie > 0.0f || o.act == Animal::Act::Walk
+                || o.act == Animal::Act::Trot || rnd(0.0f, 1.0f) > chance)
+                continue;
+            // Beside the leader's goal, not on it: at least a body's room away.
+            const float room = 1.4f * (skeleton(a.species).radius * a.size + skeleton(o.species).radius * o.size);
+            glm::vec2 off = (o.pos - a.pos) * 0.5f;
+            const float len = glm::length(off);
+            off = len > 1e-4f ? off * (std::max(len, room) / len) : glm::vec2(room, 0.0f);
+            const glm::vec2 t = a.target + off;
+            if (allowed(o, t) && pathClear(o, o.pos, t)) {
+                o.target = t;
+                o.act = act;
+                o.timer = act == Animal::Act::Trot ? 15.0f : 25.0f;
+            }
+        }
+    };
     if (r < trotP && pickTarget(a, 4.0f, 9.0f)) {
         a.act = Animal::Act::Trot;
         a.timer = 15.0f;
-    } else if (r < trotP + walkP && pickTarget(a, 1.2f, a.pen >= 0 ? 4.0f : 7.0f)) {
+        followers(Animal::Act::Trot, 0.6f);
+    } else if (r < trotP + walkP && pickTarget(a, 1.5f, a.pen >= 0 ? 5.0f : 8.0f)) {
         a.act = Animal::Act::Walk;
         a.timer = 25.0f;
-        // Sheep follow each other.
-        if (a.species == Species::Sheep)
-            for (size_t j = 0; j < animals_.size(); ++j) {
-                Animal& o = animals_[j];
-                if (j == i || o.pen != a.pen || o.lie > 0.0f || o.act == Animal::Act::Walk || rnd(0.0f, 1.0f) > 0.6f) continue;
-                const glm::vec2 t = a.target + (o.pos - a.pos) * 0.5f;
-                if (allowed(o, t) && pathClear(o, o.pos, t)) {
-                    o.target = t;
-                    o.act = Animal::Act::Walk;
-                    o.timer = 25.0f;
-                }
-            }
+        if (a.species == Species::Sheep) followers(Animal::Act::Walk, 0.6f);
+        if (a.species == Species::Cow) followers(Animal::Act::Walk, 0.35f);
     } else if (r < trotP + walkP + standP) {
         a.act = Animal::Act::Stand;
         a.timer = rnd(3.0f, 8.0f);
@@ -738,7 +759,7 @@ void Herd::update(float dt, const Conditions& c)
             case Animal::Act::Graze:
                 grazeTarget = 1.0f;
                 // A step forward now and then, to the next tuft.
-                if (std::fmod(time_ * 0.2f + a.seed * 7.0f, 1.0f) < 0.12f) want = 0.25f * k.walkSpeed;
+                if (std::fmod(time_ * 0.2f + a.seed * 7.0f, 1.0f) < 0.22f) want = 0.3f * k.walkSpeed;
                 break;
             case Animal::Act::Stand:
                 // Heads low in the rain, the back turned to the wind.
@@ -762,7 +783,9 @@ void Herd::update(float dt, const Conditions& c)
                 const float err = scenery::angleDelta(std::atan2(d.y, d.x), a.yaw);
                 const float turn = (a.species == Species::Sheep ? 1.5f : 0.9f) * (trot ? 1.5f : 1.0f);
                 a.yaw = wrapAngle(a.yaw + glm::clamp(err, -turn * dt, turn * dt));
-                want = (trot ? 2.6f : 1.0f) * k.walkSpeed * glm::clamp(std::cos(err), 0.15f, 1.0f);
+                // Well off to the side or behind: it turns round on the spot first
+                // (it may be facing the fence).
+                want = std::abs(err) > 1.2f ? 0.0f : (trot ? 2.6f : 1.0f) * k.walkSpeed * glm::clamp(std::cos(err), 0.15f, 1.0f);
                 // A trot ends in a walk.
                 if (trot && dist < 1.5f) want = k.walkSpeed;
                 break;
@@ -789,6 +812,15 @@ void Herd::update(float dt, const Conditions& c)
         const bool trot = a.act == Animal::Act::Trot;
         cycles_[i] = Cycle{ a.phase, trot };
         a.phase = std::fmod(a.phase + a.speed * dt / (k.stride * (trot ? 1.3f : 1.0f)) * 2.0f * kPi, 2.0f * kPi);
+        // A head shake now and then, by day.
+        a.shake = std::max(0.0f, a.shake - dt * 1.6f);
+        if (!sleepy && a.lie <= 0.0f) {
+            a.shakeTimer -= dt;
+            if (a.shakeTimer <= 0.0f) {
+                a.shake = 1.0f;
+                a.shakeTimer = rnd(8.0f, 25.0f) * (1.0f + wet);
+            }
+        }
         // The tail: flies in summer, now and then.
         a.flick = std::max(0.0f, a.flick - dt * 1.2f);
         a.flickTimer -= dt;
@@ -812,8 +844,11 @@ void Herd::update(float dt, const Conditions& c)
             for (int w = 0; w < 2; ++w) {
                 Animal& walker = w == 0 ? a : o;
                 const glm::vec2 ahead = (w == 0 ? n : -n);
-                if ((walker.act == Animal::Act::Walk || walker.act == Animal::Act::Trot)
-                    && glm::dot(glm::vec2(std::cos(walker.yaw), std::sin(walker.yaw)), ahead) > 0.5f) {
+                // (where it goes, not where it faces: it may be turning away)
+                const glm::vec2 to = walker.target - walker.pos;
+                const float toLen = glm::length(to);
+                if ((walker.act == Animal::Act::Walk || walker.act == Animal::Act::Trot) && toLen > 1e-4f
+                    && glm::dot(to / toLen, ahead) > 0.5f) {
                     walker.act = Animal::Act::Stand;
                     walker.timer = rnd(1.0f, 3.0f);
                     walker.speed = 0.0f;

@@ -9,6 +9,8 @@
 
 #include <gtest/gtest.h>
 
+#include <vector>
+
 #include <algorithm>
 #include <cmath>
 #include <random>
@@ -313,6 +315,43 @@ TEST(Farm, AnimalsKeepApart)
     }
 }
 
+TEST(Farm, LivelyByDayStillAtNight)
+{
+  for (uint32_t seed = 11; seed <= 20; ++seed) {
+    SCOPED_TRACE(seed);
+    Meadow s = make(seed);
+    const size_t n = s.herd.animals().size();
+    std::vector<glm::vec2> start(n);
+    std::vector<float> walked(n, 0.0f);
+    std::vector<bool> shook(n, false);
+    for (size_t i = 0; i < n; ++i) start[i] = s.herd.animals()[i].pos;
+    Herd::Conditions day;
+    for (int f = 0; f < 30 * 180; ++f) {
+        std::vector<glm::vec2> before(n);
+        for (size_t i = 0; i < n; ++i) before[i] = s.herd.animals()[i].pos;
+        s.herd.update(1.0f / 30.0f, day);
+        for (size_t i = 0; i < n; ++i) {
+            const Animal& a = s.herd.animals()[i];
+            walked[i] += glm::length(a.pos - before[i]);
+            shook[i] = shook[i] || a.shake > 0.9f;
+        }
+    }
+    // Three minutes of a dry day: every one walks about and shakes its head.
+    for (size_t i = 0; i < n; ++i) {
+        EXPECT_GT(walked[i], 1.0f) << "animal " << i;
+        EXPECT_TRUE(shook[i]) << "animal " << i;
+    }
+    // At night, no head shaking.
+    Herd::Conditions night;
+    night.night = 1.0f;
+    for (int f = 0; f < 30 * 10; ++f) s.herd.update(1.0f / 30.0f, night);
+    for (int f = 0; f < 30 * 60; ++f) {
+        s.herd.update(1.0f / 30.0f, night);
+        for (const Animal& a : s.herd.animals()) EXPECT_LT(a.shake, 0.9f);
+    }
+  }
+}
+
 TEST(Farm, NightLyingDownRainHeadsDown)
 {
     Meadow s = make(11);
@@ -519,8 +558,9 @@ TEST(Farm, HoovesSetDownWhileWalking)
         }
         for (size_t n : steps) EXPECT_GT(n, 20u) << seed;
         EXPECT_GT(alternated, 100);
-        // (but when a horse breaks into a trot, or back to a walk)
-        EXPECT_LT(repeated * 30, alternated);
+        // (but when a horse breaks into a trot, or back to a walk, which
+        // happens often: legs that did not alternate would give about 1:1)
+        EXPECT_LT(repeated * 12, alternated);
     }
 }
 

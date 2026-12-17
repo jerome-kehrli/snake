@@ -17,8 +17,8 @@
 namespace render {
 
 // Time of day and season. A whole day lasts about 8 minutes (the night is
-// shorter than the day), a season a day and a half (about 12 minutes: from
-// spring to winter in a little over half an hour).
+// shorter than the day), a season a day (about 8 minutes: the whole year
+// in about half an hour).
 class Clock
 {
 public:
@@ -49,7 +49,7 @@ public:
     float sunrise() const;
     // Days gone by (with the fraction of today), and the phase of the moon
     // (0 new, 0.5 full): a cycle every 8 days.
-    static constexpr float kSeasonDays = 1.5f;   // days in a season
+    static constexpr float kSeasonDays = 1.0f;   // days in a season
     float days() const { return season_ * kSeasonDays + hour_ / 24.0f; }
     float moonPhase() const { const float p = days() / 8.0f; return p - std::floor(p); }
     float sunset() const;

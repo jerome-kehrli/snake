@@ -120,7 +120,7 @@ void Precipitation::draw(Shader& shader, const glm::mat4& viewProj, float pointS
     auto push = [this](const glm::vec3& p, const glm::vec4& c, float size) {
         buffer_.insert(buffer_.end(), { p.x, p.y, p.z, c.r, c.g, c.b, c.a, size, 0.0f });
     };
-    const glm::vec4 rainColor(0.78f, 0.83f, 0.92f, 0.32f);
+    const glm::vec4 rainColor(0.78f, 0.83f, 0.92f, 0.42f);
     for (int i = 0; i < rainCount_; ++i) {
         const Drop& d = rain_[static_cast<size_t>(i)];
         const glm::vec3 v = glm::vec3(wind_ * 2.5f, -13.0f) * d.speed;

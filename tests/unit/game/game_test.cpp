@@ -1025,6 +1025,37 @@ TEST(GameEagle, SentForAMouseItCatchesItAndFliesAway)
     ASSERT_TRUE(runUntil(g, [&](const GameEvents&) { return !g.eagle().active; }, 30 * 60));
 }
 
+TEST(GameEagle, BirdsFlyOverTheRaisedLevelsNotThroughThem)
+{
+    // On the 3D map: the eagle after a mouse, the crow after the apple. In
+    // every frame each is above the ground under it, but right over its prey.
+    int checked = 0;
+    for (uint32_t seed = 1; seed <= 30; ++seed) {
+        GameConfig cfg = quiet();
+        cfg.terrain = true;
+        Game g(cfg, seed);
+        g.setSpeedFactor(0.0f);
+        if (!g.sendBonus(FoodKind::Mouse) || !g.sendEagle(&g.mouse())) continue;
+        const Cell prey = g.mouse().cell;
+        const Cell apple = g.apple();
+        const bool crow = g.sendCrow();
+        auto above = [&](float x, float y, float z, Cell target, const char* who) {
+            const int cx = static_cast<int>(std::floor(x)), cy = static_cast<int>(std::floor(y));
+            if (cx < 0 || cy < 0 || cx >= g.board().width() || cy >= g.board().height()) return;
+            if (std::hypot(x - (static_cast<float>(target.x) + 0.5f), y - (static_cast<float>(target.y) + 0.5f)) < 0.7f) return;
+            EXPECT_GE(z, static_cast<float>(g.board().level(cx, cy)) + 0.3f) << who << " seed " << seed << " at " << x << "," << y;
+            ++checked;
+        };
+        for (int f = 0; f < 60 * 60 && (g.eagle().active || g.crow().active); ++f) {
+            g.update(1.0f / 60.0f);
+            g.takeEvents();
+            if (g.eagle().active) above(g.eagle().x, g.eagle().y, g.eagle().z, prey, "eagle");
+            if (crow && g.crow().active) above(g.crow().x, g.crow().y, g.crow().z, apple, "crow");
+        }
+    }
+    EXPECT_GT(checked, 5000);
+}
+
 TEST(GameEagle, AtNightItIsAnOwl)
 {
     Game g(quiet(), 57);

@@ -10,10 +10,14 @@
 cmake_minimum_required(VERSION 3.21)
 
 project(Snake
-    VERSION 2.2.0
+    VERSION 2.3.0
     DESCRIPTION "A 3D snake game in modern OpenGL"
     HOMEPAGE_URL "https://www.niceideas.ch"
     LANGUAGES C CXX)
+
+# The version shown by the game and in the package names. Between two
+# releases it is the next one with "-SNAPSHOT", as with Maven.
+set(SNAKE_VERSION "2.3-SNAPSHOT")
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -267,7 +271,7 @@ add_library(snake_app STATIC
 target_include_directories(snake_app PUBLIC src)
 target_include_directories(snake_app PRIVATE third_party)
 target_link_libraries(snake_app PUBLIC glm_headers)
-target_compile_definitions(snake_app PRIVATE SNAKE_VERSION="${PROJECT_VERSION}")
+target_compile_definitions(snake_app PRIVATE SNAKE_VERSION="${SNAKE_VERSION}")
 snake_warnings(snake_app)
 snake_coverage(snake_app)
 
@@ -285,7 +289,7 @@ add_executable(snake
 target_include_directories(snake PRIVATE src third_party)
 target_link_libraries(snake PRIVATE snake_app snake_render snake_audio snake_logic glfw glm_headers)
 target_compile_definitions(snake PRIVATE GLFW_INCLUDE_NONE
-    SNAKE_VERSION="${PROJECT_VERSION}")
+    SNAKE_VERSION="${SNAKE_VERSION}")
 snake_warnings(snake)
 snake_coverage(snake)
 snake_static_runtime(snake)

@@ -831,7 +831,7 @@ struct Audio::Impl
         std::uniform_real_distribution<float> n(-1.0f, 1.0f);
         const float dt = 1.0f / rate;
         const float alt = altitude.load();
-        const float targetWind = (0.02f + 0.30f * std::pow(wind.load(), 1.4f)) * (1.0f + 0.9f * alt) + 0.03f * alt;
+        const float targetWind = 0.5f * ((0.02f + 0.30f * std::pow(wind.load(), 1.4f)) * (1.0f + 0.9f * alt) + 0.03f * alt);
         const float rk = rock.load();
         const float targetBrook = 0.10f * brook.load();
         const float bp = std::max(-1.0f, std::min(1.0f, brookPan.load()));

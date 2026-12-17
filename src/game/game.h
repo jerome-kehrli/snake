@@ -453,6 +453,13 @@ private:
     void updateVisitor(Visitor& v, float dt);
     void updateCrow(float dt);
     void updateEagle(float dt);
+    // The highest level under (x, y) and ahead of it along (dx, dy), up to
+    // `reach` cells (birds' coordinates: cells, the centre of a cell at +0.5).
+    float groundTop(float x, float y, float dx, float dy, float reach) const;
+    // A bird never flies into a raised level: where its step from (px, py,
+    // pz) to (x, y, z) would take it below the ground under it or just ahead,
+    // it rises first, only creeping forward meanwhile.
+    void clearGround(float px, float py, float pz, float& x, float& y, float& z, float dt, float reach) const;
     bool visitorAt(Cell c) const
     {
         return (visitor_.active && visitor_.covers(c)) || (fox_.active && fox_.covers(c)) || (wild_.active && wild_.covers(c));

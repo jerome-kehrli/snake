@@ -1625,6 +1625,14 @@ void Renderer::renderView(const snake::Game& game, int x, int width, int height,
         }
     }
     if (ui.showPath) drawOverlay(game, viewProj);
+    // The particles, the rain and the snow mark where they are in the alpha
+    // channel (cleared first), for the depth of field to keep them sharp: they
+    // write no depth, it would take them for what is behind them and blur
+    // them away.
+    glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_TRUE);
+    glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
+    glClear(GL_COLOR_BUFFER_BIT);
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     glEnable(GL_PROGRAM_POINT_SIZE);
     GpuProfile::get().begin("particles, weather");
     particles_.draw(particleShader_, viewProj, 0.5f * static_cast<float>(height) * proj[1][1]);

@@ -138,7 +138,9 @@ public:
     // the loose ones (>= body when clear).
     float firmRoom() const { return firmRoom_; }
     float looseRoom() const { return looseRoom_; }
-    static constexpr float kLength = 26.0f;   // beyond it, straight on
+    // Out of sight and beyond, where the animals come from and go (see
+    // kOffstage in game.cpp: 60 cells, and the wild snake's length).
+    static constexpr float kLength = 72.0f;   // beyond it, straight on
     static constexpr float kStraight = 0.5f;  // straight out to the wall, so far
     // Where it cannot keep `body` from the firm obstacles, it keeps at least
     // this much of it (it brushes past).

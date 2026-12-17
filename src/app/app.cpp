@@ -378,6 +378,7 @@ void App::playEvents(const snake::GameEvents& e)
         const audio::Sound s = e.ateKind == snake::FoodKind::Apple    ? audio::Sound::Eat
                              : e.ateKind == snake::FoodKind::Golden ? audio::Sound::Golden
                              : e.ateKind == snake::FoodKind::Fish   ? audio::Sound::Eat
+                             : e.ateKind == snake::FoodKind::Frog   ? audio::Sound::Croak
                                                                     : audio::Sound::MouseCaught;
         audio->play(s, 1.0f, at(e.ateAt));
         if (e.ateKind == snake::FoodKind::Fish) audio->play(audio::Sound::Splash, 0.7f, at(e.ateAt));
@@ -413,7 +414,9 @@ void App::playEvents(const snake::GameEvents& e)
     }
     if (e.slide) audio->play(audio::Sound::Slide, 0.7f, 0.0f);
     if (e.eagleDives && !game->eagle().owl) audio->play(audio::Sound::HawkCry, 0.8f, 0.0f, 0.0f);   // the owl is silent
-    if (e.eagleCaught) audio->play(audio::Sound::HawkCry, 0.6f, at(e.eagleCaughtAt), 0.25f);
+    // The bird's call as it seizes its prey.
+    if (e.eagleCaught)
+        audio->play(game->eagle().owl ? audio::Sound::Hoot : audio::Sound::HawkCry, 0.6f, at(e.eagleCaughtAt), 0.25f);
     if (e.died) audio->play(audio::Sound::Death);
     if (e.won) audio->play(audio::Sound::Win);
     if (e.newBest) audio->play(audio::Sound::NewBest, 0.8f);
@@ -504,7 +507,7 @@ void App::frame(float dt)
     renderer->update(dt, *game);
     if (renderer->takeShedEvent() && audio && screen != Screen::Title) audio->play(audio::Sound::Shed, 0.8f);
     float delay = 0.0f, volume = 1.0f, pan = 0.0f;
-    if (renderer->takeThunder(&delay, &volume, &pan) && audio) audio->play(audio::Sound::Thunder, volume, pan, delay);
+    if (renderer->takeThunder(&delay, &volume, &pan) && audio) audio->play(audio::Sound::Thunder, volume * 1.8f, pan, delay);   // the mixer's limiter keeps it clean
     glm::vec3 chirpAt;
     if (renderer->takeChirp(&chirpAt) && audio) audio->play(audio::Sound::Chirp, 0.35f, renderer->screenPan(chirpAt) * 0.8f);
     if (renderer->takeCry() && audio) audio->play(audio::Sound::HawkCry, 0.4f, 0.0f);

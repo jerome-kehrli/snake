@@ -208,7 +208,7 @@ TEST(Clock, AWholeDayLastsAboutEightMinutes)
 
 TEST(Clock, ASeasonLastsADayAndAHalf)
 {
-    EXPECT_FLOAT_EQ(Clock::kSeasonDays, 1.5f);
+    EXPECT_FLOAT_EQ(Clock::kSeasonDays, 1.0f);
     Clock c = clockAt(Clock::Summer, 10.0f);
     const float season = static_cast<float>(c.season());
     const float days = c.days();

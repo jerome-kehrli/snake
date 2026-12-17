@@ -111,6 +111,8 @@ struct Animal
     float lookTarget = 0.0f;
     float flick = 0.0f;         // a tail flick going on (1 .. 0)
     float flickTimer = 2.0f;
+    float shake = 0.0f;         // a head shake going on (1 .. 0): flies; a horse tosses its head
+    float shakeTimer = 8.0f;
     float sleepAt = 0.6f;       // how dark it must be for it to lie down
     float size = 1.0f;
     int coat = 0;               // which colour

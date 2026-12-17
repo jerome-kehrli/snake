@@ -152,6 +152,17 @@ float wallMossAt(vec2 xy)
     return texelFetch(uMemory, clamp(c, ivec2(0), n), 0).b;
 }
 
+// Moss on stone is not one green: bright green cushions, olive and brown
+// patches where it has dried, a grey-green crust where it is thin. Each in
+// its own areas, larger than the stones.
+vec3 mossTint(vec2 q)
+{
+    vec3 c = mix(srgb(vec3(0.20, 0.33, 0.10)), srgb(vec3(0.33, 0.31, 0.16)), smoothstep(0.38, 0.62, fbm(q * 0.9 + 21.0)));
+    c = mix(c, srgb(vec3(0.31, 0.23, 0.13)), 0.85 * smoothstep(0.52, 0.72, fbm(q * 2.3 + 5.0)));
+    c = mix(c, srgb(vec3(0.47, 0.49, 0.42)), 0.75 * smoothstep(0.58, 0.78, fbm(q * 3.7 + 13.0)));
+    return c * (0.8 + 0.4 * noise(q * 9.0));
+}
+
 // Snow on a wall: not stripes, but a fringe hanging from the top edge (in
 // lobes, with longer drips here and there), clumps caught on the ledges of
 // rough rock, and a drift piled up at the foot.
@@ -1179,12 +1190,12 @@ void stone(vec3 P, vec3 Ngeo, inout vec3 albedo, inout float shin, inout float s
     col = mix(col, srgb(vec3(0.62, 0.52, 0.40)), hash12(id + 3.1) * 0.4);
     col *= 0.8 + 0.3 * fbm(bp * 9.0);
     // A bit of moss at the bottom.
-    col = mix(col, srgb(vec3(0.25, 0.38, 0.12)), (1.0 - smoothstep(0.0, 0.12, P.z)) * fbm(bp * 5.0) * 0.8);
+    col = mix(col, mossTint(bp), (1.0 - smoothstep(0.0, 0.12, P.z)) * fbm(bp * 5.0) * 0.8);
     // Walls nobody brushes against grow moss, game after game.
     float mo = wallMossAt(P.xy);
     if (mo > 0.01) {
         float mossPatch = smoothstep(0.62, 0.45, fbm(bp * 2.3 + 7.0) - mo * 0.12) * (0.6 + 0.4 * smoothstep(-0.2, 0.8, Ngeo.z));
-        col = mix(col, srgb(vec3(0.20, 0.34, 0.09)) * (0.75 + 0.5 * fbm(bp * 11.0)), mossPatch * mo * 0.9);
+        col = mix(col, mossTint(bp) * (0.85 + 0.3 * fbm(bp * 11.0)), mossPatch * mo * 0.9);
     }
     col = mix(col, srgb(vec3(0.30, 0.28, 0.25)), mortar);
     albedo = col;
@@ -1251,7 +1262,7 @@ void rawRock(vec3 P, vec3 Ngeo, inout vec3 albedo, inout vec3 N, inout float shi
     vec3 col = mix(srgb(vec3(0.30, 0.27, 0.24)), srgb(vec3(0.52, 0.45, 0.36)), n1);
     col *= 0.6 + 0.5 * layer * (0.6 + 0.4 * n2);
     float crack = 0.0;
-    col = mix(col, srgb(vec3(0.22, 0.30, 0.12)), smoothstep(0.6, 0.85, n2) * smoothstep(0.4, 0.9, Ngeo.z + 0.5) * 0.5);
+    col = mix(col, mossTint(q * 1.5), smoothstep(0.6, 0.85, n2) * smoothstep(0.4, 0.9, Ngeo.z + 0.5) * 0.5);
     ao *= 1.0 - 0.5 * crack;
     // Strong relief: ledges and bumps.
     float e = 0.03;
@@ -1272,7 +1283,8 @@ void rock(vec3 P, vec3 N, inout vec3 albedo, inout float shin, inout float spec)
     col *= 0.9 + 0.1 * sin(vLocalPos.z * 26.0 + n * 5.0);
     float crack = 1.0 - smoothstep(0.0, 0.025, abs(noise(P.xy * 3.0 + P.z * 2.0) - 0.5));
     col *= 1.0 - 0.35 * crack * smoothstep(0.4, 0.7, noise(P.yx * 1.3));
-    col = mix(col, srgb(vec3(0.27, 0.42, 0.13)), smoothstep(0.55, 0.9, N.z) * smoothstep(0.4, 0.7, fbm(P.xy * 6.0)));
+    // Moss on top: green, olive, brown and grey-green, several on one rock.
+    col = mix(col, mossTint(P.xy * 4.0 + P.z * 2.0), smoothstep(0.55, 0.9, N.z) * smoothstep(0.4, 0.7, fbm(P.xy * 6.0)));
     albedo = col;
     shin = 10.0;
     spec = 0.06;
@@ -1677,7 +1689,7 @@ R"GLSL(        albedo = srgb(vec3(0.36, 0.23, 0.10)) * (0.8 + 0.3 * noise(vUV * 
             // Weathered stone: moss on the north side, lichen spots.
             float north = smoothstep(0.05, 0.8, Ngeo.y);
             float moss = north * smoothstep(0.45, 0.7, fbm(P.xy * 1.4 + P.z * 0.9 + 4.0));
-            albedo = mix(albedo, srgb(vec3(0.20, 0.31, 0.10)) * (0.8 + 0.4 * noise(P.xy * 9.0)), moss * 0.75);
+            albedo = mix(albedo, mossTint(P.xy + P.z * 0.7), moss * 0.75);
             vec2 lq = (abs(Ngeo.x) > 0.5 ? P.yz : P.xz) * 6.0 + P.xy * (abs(Ngeo.z) > 0.5 ? 6.0 : 0.0);
             vec2 lid = floor(lq);
             vec2 lo = vec2(hash12(lid + 3.1), hash12(lid + 7.3)) * 0.5 + 0.25;
@@ -2265,13 +2277,13 @@ void main()
         depth = min(depth, texture(uDepth, uv).r);
     }
     if (uHistoryOn < 0.5) {
-        fragColor = vec4(cur, 1.0);
+        fragColor = vec4(cur, texture(uCurrent, vUV).a);
         return;
     }
     vec4 prev = uReproject * vec4(vUV * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
     vec2 puv = prev.xy / prev.w * 0.5 + 0.5;
     if (puv.x < 0.0 || puv.y < 0.0 || puv.x > 1.0 || puv.y > 1.0) {
-        fragColor = vec4(cur, 1.0);
+        fragColor = vec4(cur, texture(uCurrent, vUV).a);
         return;
     }
     // Still: read the old pixel itself (resampling it every frame, by a
@@ -2297,7 +2309,10 @@ void main()
     float wc = alpha / (1.0 + cY.x);
     float wh = (1.0 - alpha) / (1.0 + h.x);
     vec3 r = (cY * wc + h * wh) / (wc + wh);
-    fragColor = vec4(max(fromYCoCg(r), vec3(0.0)), 1.0);
+    // The rain, the snow, the particles (marked in the alpha): this frame's,
+    // not blended with the frames before (thin and quick, they would fade).
+    float mark = texture(uCurrent, vUV).a;
+    fragColor = vec4(mix(max(fromYCoCg(r), vec3(0.0)), cur, smoothstep(0.02, 0.2, mark)), mark);
 }
 )GLSL";
 
@@ -2398,7 +2413,9 @@ void main()
         }
     }
     if (uDof != 0) {
-        float centre = blurOf(dHere);
+        // The rain, the snow and the particles stay sharp (marked in the
+        // alpha), and are not smeared over what is around them.
+        float centre = blurOf(dHere) * (1.0 - smoothstep(0.02, 0.2, texture(uScene, vUV).a));
         vec3 sum = col;
         float total = 1.0;
         const int N = 32;
@@ -2414,8 +2431,9 @@ void main()
             // A sample is used if both its blur and this pixel's blur reach
             // that far: sharp things are not smeared over a blurred
             // background, and stay sharp in front of it.
-            float w = smoothstep(r - 1.0, r + 0.5, min(sb, centre));
-            sum += texture(uScene, uv + (suv - vUV)).rgb * w;
+            vec4 sc = texture(uScene, uv + (suv - vUV));
+            float w = smoothstep(r - 1.0, r + 0.5, min(sb, centre)) * (1.0 - smoothstep(0.02, 0.2, sc.a));
+            sum += sc.rgb * w;
             total += w;
         }
         col = sum / total;

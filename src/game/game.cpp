@@ -15,6 +15,17 @@
 
 namespace snake {
 
+namespace {
+// The animals of the forest and the birds come from far beyond the board and
+// go back there: out of sight, past the haze, not to pop up or vanish in view
+// (cells from the edge of the board).
+constexpr float kOffstage = 60.0f;
+// Within this distance they go at their own pace; farther out, unseen, they
+// hurry (so that they do not take much longer to come).
+constexpr float kInSight = 24.0f;
+constexpr float kOffstageHurry = 6.0f;
+} // namespace
+
 int Visitor::frontIndex() const
 {
     const int i = static_cast<int>(std::floor(pos + 0.5f));
@@ -431,7 +442,7 @@ bool Game::sendVisitor(VisitorKind kind)
     v.kind = kind;
     v.enterFrom = in;
     v.leaveTo = out;
-    v.approach = 18.0f;
+    v.approach = kOffstage;
     v.pos = -v.approach;
     v.speed = kind == VisitorKind::Rabbit ? 2.6f : (kind == VisitorKind::Deer ? 1.8f : 1.1f);
     v.length = kind == VisitorKind::Rabbit ? 1 : 2;
@@ -483,7 +494,7 @@ bool Game::sendCrow()
     c.apple = apple_;
     c.cx = static_cast<float>(config_.width) * 0.5f;
     c.cy = static_cast<float>(config_.height) * 0.5f;
-    c.range = std::max(c.cx, c.cy) + 16.0f;
+    c.range = std::max(c.cx, c.cy) + kOffstage;
     const float a = u(rng_) * 6.2831853f;
     c.x = static_cast<float>(apple_.x) + 0.5f + std::cos(a) * (c.range - 2.0f);
     c.y = static_cast<float>(apple_.y) + 0.5f + std::sin(a) * (c.range - 2.0f);
@@ -491,6 +502,33 @@ bool Game::sendCrow()
     crow_ = c;
     events_.crowComing = true;
     return true;
+}
+
+float Game::groundTop(float x, float y, float dx, float dy, float reach) const
+{
+    const float h = std::hypot(dx, dy);
+    const float ux = h > 1e-6f ? dx / h : 0.0f;
+    const float uy = h > 1e-6f ? dy / h : 0.0f;
+    int top = 0;
+    for (float s : { 0.0f, 0.5f * reach, reach })
+        for (float side : { -0.35f, 0.0f, 0.35f }) {   // (its wings)
+            const int cx = static_cast<int>(std::floor(x + ux * s - uy * side));
+            const int cy = static_cast<int>(std::floor(y + uy * s + ux * side));
+            if (cx >= 0 && cy >= 0 && cx < board_.width() && cy < board_.height()) top = std::max(top, board_.level(cx, cy));
+        }
+    return static_cast<float>(top);
+}
+
+void Game::clearGround(float px, float py, float pz, float& x, float& y, float& z, float dt, float reach) const
+{
+    const float dx = x - px, dy = y - py;
+    const float top = groundTop(x, y, dx, dy, reach) + 0.7f;
+    if (z >= top) return;
+    z = std::min(top, std::max(z, pz) + 5.0f * dt);
+    if (z < top) {
+        x = px + dx * 0.2f;
+        y = py + dy * 0.2f;
+    }
 }
 
 void Game::updateCrow(float dt)
@@ -508,6 +546,8 @@ void Game::updateCrow(float dt)
         }
         return;
     }
+    // Far out of sight, it hurries.
+    if (std::hypot(c.x - c.cx, c.y - c.cy) > std::max(c.cx, c.cy) + kInSight) dt *= kOffstageHurry;
     c.time += dt;
     const float ax = static_cast<float>(c.apple.x) + 0.5f;
     const float ay = static_cast<float>(c.apple.y) + 0.5f;
@@ -543,9 +583,13 @@ void Game::updateCrow(float dt)
             c.vx = dx / d * speed;
             c.vy = dy / d * speed;
             c.vz = dz / d * speed;
+            const float px = c.x, py = c.y, pz = c.z;
             c.x += c.vx * dt;
             c.y += c.vy * dt;
             c.z += c.vz * dt;
+            // Over a raised level on its way down to the apple (not over the apple).
+            const float hd = std::hypot(dx, dy);
+            if (hd > 0.6f) clearGround(px, py, pz, c.x, c.y, c.z, dt, std::min(1.2f, hd - 0.6f));
         }
     } else if (c.state == Crow::State::Pecking) {
         appleBite_ += dt / 9.0f;
@@ -563,9 +607,11 @@ void Game::updateCrow(float dt)
         c.vx = c.vx / h * 7.0f;
         c.vy = c.vy / h * 7.0f;
         c.vz = 3.0f;
+        const float px = c.x, py = c.y, pz = c.z;
         c.x += c.vx * dt;
         c.y += c.vy * dt;
         c.z += c.vz * dt;
+        clearGround(px, py, pz, c.x, c.y, c.z, dt, 1.5f);
         if (std::hypot(c.x - c.cx, c.y - c.cy) > c.range + 2.0f) c.active = false;
     }
 }
@@ -591,7 +637,7 @@ bool Game::sendEagle(const Bonus* target)
     e.active = true;
     e.cx = W * 0.5f;
     e.cy = H * 0.5f;
-    e.range = std::max(W, H) * 0.5f + 18.0f;
+    e.range = std::max(W, H) * 0.5f + kOffstage;
     // It starts on the edge of its range, on the line through its target (a
     // fixed distance back from the target could be out of range already:
     // it would vanish at once).
@@ -651,6 +697,8 @@ void Game::updateEagle(float dt)
         }
         return;
     }
+    // Far out of sight, it hurries.
+    if (std::hypot(e.x - e.cx, e.y - e.cy) > std::max(e.cx, e.cy) + kInSight) dt *= kOffstageHurry;
     e.time += dt;
     // Where a mouse or a frog stands (between two cells when it moves).
     auto preyAt = [](const Bonus& b, float* px, float* py, float* pz) {
@@ -679,6 +727,7 @@ void Game::updateEagle(float dt)
         } else if (e.hunting) {
             e.hunting = false;   // eaten by a snake, or gone: it just flies on
         }
+        const float px = e.x, py = e.y, pz = e.z;
         e.x += e.vx * dt;
         e.y += e.vy * dt;
         // Off its branch: it climbs to its hunting height.
@@ -687,6 +736,7 @@ void Game::updateEagle(float dt)
             e.vz = e.z < cruise ? std::min(1.8f, 0.3f + 1.5f * (cruise - e.z)) : 0.0f;
             e.z = std::min(cruise, e.z + e.vz * dt);
         }
+        clearGround(px, py, pz, e.x, e.y, e.z, dt, 1.5f);
         // Close enough to a mouse or a frog: it has seen it.
         for (Bonus* b : { &mouse_, &frog_ }) {
             if (!catchable(*b)) continue;
@@ -723,9 +773,13 @@ void Game::updateEagle(float dt)
                 e.vx = dx / d * speed;
                 e.vy = dy / d * speed;
                 e.vz = dz / d * speed;
+                const float qx = e.x, qy = e.y, qz = e.z;
                 e.x += e.vx * dt;
                 e.y += e.vy * dt;
                 e.z += e.vz * dt;
+                // Over a raised level between it and its prey (not over the prey).
+                const float hd = std::hypot(dx, dy);
+                if (hd > 0.6f) clearGround(qx, qy, qz, e.x, e.y, e.z, dt, std::min(1.2f, hd - 0.6f));
             }
         }
     } else {
@@ -735,9 +789,11 @@ void Game::updateEagle(float dt)
         e.vx = e.vx / h * speed;
         e.vy = e.vy / h * speed;
         e.vz = 2.2f;
+        const float px = e.x, py = e.y, pz = e.z;
         e.x += e.vx * dt;
         e.y += e.vy * dt;
         e.z += e.vz * dt;
+        clearGround(px, py, pz, e.x, e.y, e.z, dt, 1.5f);
     }
     if (std::hypot(e.x - e.cx, e.y - e.cy) > e.range + 1.0f) e.active = false;
 }
@@ -773,6 +829,9 @@ void Game::updateVisitor(Visitor& v, float dt)
     }
 
     float spd = v.speed;
+    // Far out in the forest, all of it out of sight: it hurries.
+    if (v.pos < -kInSight || v.pos - static_cast<float>(v.length - 1) > static_cast<float>(v.last()) + kInSight)
+        spd *= kOffstageHurry;
     const int f = v.frontIndex();
     if (v.kind == VisitorKind::Rabbit && f >= 0) {
         // The rabbit runs when a snake comes close.
@@ -800,12 +859,9 @@ void Game::updateVisitor(Visitor& v, float dt)
         if (!clear) {
             v.pos = static_cast<float>(nxt) - 0.5f - 1e-3f;
             v.blockedFor += dt;
-            // The wild snake does not turn round: it waits, or gives up
-            // before it comes out.
-            if (v.kind == VisitorKind::WildSnake) {
-                if (nxt == 0 && v.blockedFor > 20.0f) v.active = false;
-                return;
-            }
+            // The wild snake does not turn round: it waits, its head up,
+            // until the way is clear (never vanishing in view).
+            if (v.kind == VisitorKind::WildSnake) return;
             if (v.blockedFor > (nxt == 0 ? 4.0f : 1.5f) && v.turns < 3) {
                 // Turn back: the same way, the other way round.
                 std::reverse(v.path.begin(), v.path.end());
@@ -953,7 +1009,7 @@ bool Game::sendWildSnake()
     v.enterFrom = in;
     v.leaveTo = out;
     v.length = 9;
-    v.approach = static_cast<float>(v.length) + 6.0f;
+    v.approach = kOffstage + static_cast<float>(v.length);
     v.pos = -v.approach + static_cast<float>(v.length);
     v.speed = 1.9f;
     wild_ = v;
