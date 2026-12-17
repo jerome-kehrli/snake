@@ -38,6 +38,9 @@ jobs:
           key: tools-${{ hashFiles('snakew') }}
       - name: Build, test, package (Linux and Windows)
         run: ./snakew install
+      - name: Failed tests
+        if: failure()
+        run: python3 .github/scripts/annotate_failures.py build/reports
       - name: Test report
         if: always()
         uses: dorny/test-reporter@v1
@@ -62,6 +65,9 @@ jobs:
       - name: Build, test, package (Visual Studio)
         shell: pwsh
         run: ./scripts/build_windows.ps1 -NoRun
+      - name: Failed tests
+        if: failure()
+        run: python .github/scripts/annotate_failures.py build/windows-msvc/reports
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -81,6 +87,9 @@ jobs:
             libxcursor-dev libxi-dev libegl1 libgl1-mesa-dri
       - name: Coverage
         run: ./snakew coverage
+      - name: Failed tests
+        if: failure()
+        run: python3 .github/scripts/annotate_failures.py build/reports
       - uses: actions/upload-artifact@v4
         with:
           name: coverage

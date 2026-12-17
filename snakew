@@ -309,10 +309,10 @@ tool_wine() {
     export WINEDLLOVERRIDES="mscoree,mshtml=;winemenubuilder.exe=d"
     if [ ! -f "$WINEPREFIX/system.reg" ]; then
         info "Creating the Wine prefix (once)"
-        "$WINE" wineboot -i >/dev/null 2>&1 || true
-        "$(dirname "$WINE")/wineserver" -w 2>/dev/null || true
+        timeout 300 "$WINE" wineboot -i >/dev/null 2>&1 || true   # it can hang where Wine is broken
+        timeout 60 "$(dirname "$WINE")/wineserver" -w 2>/dev/null || true
     fi
-    if "$WINE" cmd /c exit 0 >/dev/null 2>&1; then
+    if timeout 120 "$WINE" cmd /c exit 0 >/dev/null 2>&1; then
         ok "Wine       : $WINE"
     else
         warn "Wine       : $WINE does not start: the Windows tests will not run"
