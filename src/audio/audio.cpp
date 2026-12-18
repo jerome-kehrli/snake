@@ -335,6 +335,14 @@ std::vector<std::vector<float>> synthesize(float rate)
         s.normalize(v, 0.35f);
         at(Sound::Creak) = std::move(v);
     }
+    {   // Grapnel: iron on stone, a bright clink and a smaller bounce.
+        std::vector<float> v = s.bell(2350.0f, 0.35f);
+        s.mix(v, s.bell(3120.0f, 0.2f), 0.0f, 0.5f);
+        s.mix(v, s.noiseBurst(0.03f, 1500.0f, 9000.0f, 0.0005f, 0.008f), 0.0f, 0.6f);
+        s.mix(v, s.bell(2400.0f, 0.15f), 0.09f, 0.35f);
+        s.normalize(v, 0.3f);
+        at(Sound::Clink) = std::move(v);
+    }
     {   // Earth crumbling: many tiny falls of soil, and a soft rumble.
         std::vector<float> v;
         for (int k = 0; k < 40; ++k) {
@@ -1064,7 +1072,7 @@ bool Audio::writeSounds(const std::string& dir)
     const char* names[] = { "eat", "golden", "mouse_caught", "mouse_appears", "bonus_appears", "bonus_gone", "death",
                             "new_best", "win", "shed", "menu_move", "menu_select", "thunder", "chirp", "hawk_cry",
                             "croak", "growl", "deer_call", "thump", "creak", "burrow", "wing_flap", "splash", "hiss",
-                            "caw", "yip", "slide", "hoot", "frog_chorus", "honk", "hail", "moo", "baa", "neigh" };
+                            "caw", "yip", "slide", "hoot", "frog_chorus", "honk", "hail", "moo", "baa", "neigh", "clink" };
     static_assert(sizeof(names) / sizeof(names[0]) == static_cast<size_t>(Sound::Count), "a name per sound");
     bool ok = true;
     for (size_t k = 0; k < sounds.size(); ++k) {

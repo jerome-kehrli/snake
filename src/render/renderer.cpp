@@ -356,6 +356,7 @@ void Renderer::onEvents(const snake::GameEvents& e, const snake::Game& game)
         popups_.clear();
         trail_.clear();
         particles_.clear();
+        clearRopes();
     }
 }
 
@@ -502,6 +503,51 @@ void Renderer::lightning(const glm::vec3* boardHit)
     }
 }
 
+
+void Renderer::wallAhead(const snake::Game& game, int k, Camera::Input& ci) const
+{
+    ci.wallToward = glm::vec3(0.0f);
+    ci.wallIn = 0.0f;
+    if (k >= game.players()) return;
+    const snake::SnakeState& s = game.snake(k);
+    if (s.trail.empty() || s.dead) return;
+    const snake::Board& b = game.board();
+    auto wallOf = [](snake::Dir down) {
+        return snake::isVertical(down) ? glm::vec3(0.0f) : dirVec3(down);
+    };
+    const snake::Segment& h = s.trail.front();
+    if (!snake::isVertical(h.down)) {
+        ci.wallToward = wallOf(h.down);
+        return;
+    }
+    // The cells ahead: the auto-pilot's plan, or else straight on.
+    const float speed = std::max(0.5f, game.speed(k));
+    const int ahead = std::max(1, static_cast<int>(std::ceil(Camera::wallLead(ci.pace) * speed)) + 1);
+    const float first = 1.0f - std::clamp(s.progress, 0.0f, 1.0f);   // to the next cell
+    if (s.autopilot && !s.plannedPath.empty()) {
+        for (int i = 0; i < ahead && i < static_cast<int>(s.plannedPath.size()); ++i) {
+            const snake::Cell c = s.plannedPath[static_cast<size_t>(i)];
+            const snake::Dir d = b.primaryDown(c);
+            if (!snake::isVertical(d)) {
+                ci.wallToward = wallOf(d);
+                ci.wallIn = (first + static_cast<float>(i)) / speed;
+                return;
+            }
+        }
+        return;
+    }
+    snake::Pose p{ h.cell, h.down, h.out };
+    for (int i = 0; i < ahead; ++i) {
+        const snake::StepResult r = b.step(p, p.heading);
+        if (r.kind == snake::StepKind::Out) return;
+        p = r.to;
+        if (!snake::isVertical(p.down)) {
+            ci.wallToward = wallOf(p.down);
+            ci.wallIn = (first + static_cast<float>(i)) / speed;
+            return;
+        }
+    }
+}
 
 void Renderer::update(float dt, const snake::Game& game)
 {
@@ -744,6 +790,8 @@ void Renderer::update(float dt, const snake::Game& game)
     ci.boardHalf = glm::vec2(0.5f * static_cast<float>(board_.width()), 0.5f * static_cast<float>(board_.height())) + kWallThickness;
     ci.wallHeight = static_cast<float>(board_.maxLevel()) + (board_.wrap() ? 0.07f : 0.34f);
     ci.aspect = static_cast<float>(viewWidth_) / static_cast<float>(viewHeight_) * (split_ ? 0.5f : 1.0f);
+    ci.pace = game.speed(0) / std::max(0.1f, game.config().baseSpeed);
+    wallAhead(game, 0, ci);
     camera_.update(ci);
     // Split screen: the second player's camera follows the second snake.
     if (split_ && lookCount_ > 1) {
@@ -756,6 +804,8 @@ void Renderer::update(float dt, const snake::Game& game)
         c2.headUp = headUp();
         c2.headMotion = headForward();
         c2.manual = !game.autopilot(1);
+        c2.pace = game.speed(1) / std::max(0.1f, game.config().baseSpeed);
+        wallAhead(game, 1, c2);
         cur_ = 0;
         camera2_.setMode(CameraMode::Chase);
         camera2_.update(c2);

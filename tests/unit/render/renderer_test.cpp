@@ -1122,3 +1122,76 @@ TEST(RendererFarm, TheWildSnakeFollowsItsWayInTheMeadow)
     }
     EXPECT_GT(seen, 1000);
 }
+
+// --- Ropes on the walls (3D map) -------------------------------------------
+
+namespace {
+struct RopeStats
+{
+    int onWall = 0, onWallTied = 0;      // frames with the head on a wall, and tied to a rope then
+    int offWall = 0, offWallTied = 0;
+    int down = 0, up = 0, along = 0;     // frames on a wall, by the way it goes
+    int twoRopes = 0;                    // frames with a rope let go still hanging
+    bool reeledIn = false;               // all ropes gone again after some were there
+};
+
+RopeStats playWithRopes(bool ladders, uint32_t seed, int seconds)
+{
+    FakeGl gl;
+    snake::GameConfig cfg;
+    cfg.terrain = true;
+    cfg.ladders = ladders;
+    cfg.visitors = false;
+    Renderer r;
+    r.init(cfg, Quality::Medium);
+    snake::Game game(cfg, seed);
+    RopeStats s;
+    bool hadRopes = false;
+    int wallFrames = 0;
+    for (int i = 0; i < 30 * seconds && game.state() == snake::GameState::Playing; ++i) {
+        frame(r, game);
+        const snake::Segment& h = game.snake(0).trail.front();
+        const bool wall = !snake::isVertical(h.down);
+        wallFrames = wall ? wallFrames + 1 : 0;
+        const bool tied = r.ropesTied() > 0;
+        // (the drawn head follows the game's a frame later)
+        if (wall && wallFrames > 2) {
+            ++s.onWall;
+            s.onWallTied += tied ? 1 : 0;
+            const int z = snake::dirZ(h.out);
+            (z < 0 ? s.down : z > 0 ? s.up : s.along) += 1;
+        } else if (!wall) {
+            ++s.offWall;
+            s.offWallTied += tied ? 1 : 0;
+        }
+        s.twoRopes += r.ropeCount() >= 2 ? 1 : 0;
+        hadRopes = hadRopes || r.ropeCount() > 0;
+        if (hadRopes && r.ropeCount() == 0) s.reeledIn = true;
+    }
+    EXPECT_LE(r.ropesTied(), 1);
+    return s;
+}
+}
+
+// Down, up and along the walls the snake is on a rope; on the ground it is
+// not; ropes let go hang a while and are pulled up.
+TEST(RendererRopes, OnARopeOnTheWallsOfThe3DMap)
+{
+    const RopeStats s = playWithRopes(false, 3, 60);
+    ASSERT_GT(s.onWall, 30);
+    EXPECT_GT(s.down + s.up, 0);
+    EXPECT_GT(s.along, 0);
+    EXPECT_GE(s.onWallTied, s.onWall * 9 / 10);
+    EXPECT_LE(s.offWallTied, s.offWall / 10);
+    EXPECT_GT(s.twoRopes, 0);
+    EXPECT_TRUE(s.reeledIn);
+}
+
+// On ladders (half 3D) there is no rope.
+TEST(RendererRopes, NoRopeOnLadders)
+{
+    const RopeStats s = playWithRopes(true, 3, 40);
+    ASSERT_GT(s.onWall, 10);
+    EXPECT_EQ(s.onWallTied, 0);
+    EXPECT_EQ(s.twoRopes, 0);
+}

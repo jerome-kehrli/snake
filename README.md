@@ -100,9 +100,14 @@ you want them.
   towards the wall climbs, the opposite one goes down and the other two go
   along the wall.
 - **How it moves:**
-  - it climbs with a strong S-shaped push of its neck;
-  - it abseils down on a rope tied at the top, pushing off the wall at every cell;
-  - it hangs a little between its holds when it goes along a wall;
+  - going up, it throws a **grapnel** over the rim (*clink*) and hauls itself
+    up on the rope, with a strong S-shaped push of its neck;
+  - going down, it **abseils** on a rope tied to a piton at the top, pushing
+    off the wall at every cell;
+  - going along a wall, it **swings from rope to rope**, Tarzan style: a grapnel
+    thrown to the rim ahead, a swing under it, let go, the next one. The old
+    rope swings on behind it for a moment before it is pulled up;
+  - the ropes sag, sway and hang under their own weight;
   - it knocks pebbles off as it goes.
 - **Hidden snake:** when a level hides it from the camera, its outline shows
   through the rock.

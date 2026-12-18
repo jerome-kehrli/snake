@@ -189,8 +189,16 @@ void Camera::update(const Input& in)
         // it several seconds. It keeps its distance: the place it looks from
         // is set relative to a point that follows the head smoothly, so the
         // snake never runs into it.
-        const float back = 12.0f * zoom_, up = 7.5f * zoom_;
-        float want = std::atan2(in.headForward.y, in.headForward.x);
+        const float back = 14.0f * zoom_, up = 8.75f * zoom_;
+        // A fast snake turns often: the camera then follows its way averaged
+        // over the last turns, not every turn, and turns slower still.
+        const float pace = glm::clamp(in.pace, 1.0f, 3.0f);
+        const glm::vec2 fwd(in.headForward);
+        if (!chaseSet_ || snapNext_) heading_ = fwd;
+        else if (!in.paused) heading_ += (fwd - heading_) * (1.0f - std::exp(-in.dt / (0.35f * pace)));
+        if (glm::length(heading_) > 0.25f || !chaseSet_ || snapNext_)
+            headingAngle_ = std::atan2(heading_.y, heading_.x);
+        float want = headingAngle_;
         const bool onWall = std::fabs(in.headUp.z) < 0.5f;
         if (!chaseSet_ || snapNext_) follow_ = in.head;
         follow_ += (in.head - follow_) * (1.0f - std::exp(-in.dt * 1.2f));
@@ -220,15 +228,30 @@ void Camera::update(const Input& in)
         // Go round to the other side only when it is really needed (going
         // down a ladder, or no height would show the head from behind), and
         // then stay there a while: no swinging back and forth.
+        // A wall ahead, or under the head: the camera faces it from the
+        // open side, so it watches the snake go up, down or across it. It
+        // starts turning a while before the head gets there, and keeps
+        // facing it a little after the snake left it.
+        const bool wallSoon = glm::length(glm::vec2(in.wallToward)) > 0.5f && in.wallIn < wallLead(in.pace);
+        if (wallSoon) {
+            wallAngle_ = std::atan2(in.wallToward.y, in.wallToward.x);
+            if (in.wallIn <= 0.0f) wallHold_ = 3.5f;
+        } else if (!in.paused) {
+            wallHold_ = std::max(0.0f, wallHold_ - in.dt);
+        }
+        const bool facingWall = chaseSet_ && !snapNext_ && (wallSoon || wallHold_ > 0.0f);
         flipHold_ = std::max(0.0f, flipHold_ - in.dt);
-        if (in.groundAt && flipHold_ <= 0.0f) {
+        if (facingWall) {
+            want = wallAngle_;
+            flipping_ = false;
+            flipHold_ = 0.0f;
+        } else if (in.groundAt && flipHold_ <= 0.0f) {
             // Going round when it would have to be very high to see the head
             // from behind; coming back once behind is comfortable again.
             const float limit = in.head.z + 13.0f * zoom_;
             const float behind = needed(want), front = needed(want + 3.14159265f);
-            const bool goingDown = onWall && in.headMotion.z < -0.5f;
             const bool flip = flipping_ ? !(behind <= in.head.z + up + 3.0f) && front <= limit
-                                        : (goingDown || behind > limit) && front <= limit && front < behind;
+                                        : behind > limit && front <= limit && front < behind;
             if (flip != flipping_) {
                 flipping_ = flip;
                 flipHold_ = 6.0f;
@@ -250,9 +273,22 @@ void Camera::update(const Input& in)
             float diff = want - chaseAngle_;
             while (diff > 3.14159265f) diff -= 6.2831853f;
             while (diff < -3.14159265f) diff += 6.2831853f;
-            // Slow, and never faster than 35 degrees a second.
-            float step = diff * (1.0f - std::exp(-in.dt / 2.6f));
-            const float maxStep = glm::radians(hiddenNow ? 70.0f : 35.0f) * in.dt;
+            // Slow, and never faster than 35 degrees a second (slower when
+            // the snake is fast). Round to a wall quicker, but eased: it has
+            // to be there before the snake is.
+            float tau = 2.6f * pace, maxRate = hiddenNow ? 70.0f / std::sqrt(pace) : 35.0f / pace;
+            if (facingWall) {
+                // Gentle, and gentler for a fast snake (it starts earlier).
+                tau = 1.0f * std::sqrt(pace);
+                maxRate = 50.0f / std::sqrt(pace);
+                // Eased in: from still to its full turning rate in 1.5 s.
+                wallTurn_ = std::min(1.0f, wallTurn_ + in.dt / 1.5f);
+                maxRate *= 0.25f + 0.75f * wallTurn_;
+            } else {
+                wallTurn_ = 0.0f;
+            }
+            float step = diff * (1.0f - std::exp(-in.dt / tau));
+            const float maxStep = glm::radians(maxRate) * in.dt;
             step = glm::clamp(step, -maxStep, maxStep);
             chaseAngle_ += step;
         }
@@ -275,11 +311,11 @@ void Camera::update(const Input& in)
         wantedEye = glm::vec3(glm::vec2(follow_) - glm::vec2(f) * back * pull_, in.head.z + up + lift_);
         // Ahead of the head on the ground, at the head on a wall: gliding
         // from one to the other.
-        wallAim_ += ((onWall ? 1.0f : 0.0f) - wallAim_) * (1.0f - std::exp(-in.dt * 2.0f));
+        wallAim_ += ((onWall || facingWall ? 1.0f : 0.0f) - wallAim_) * (1.0f - std::exp(-in.dt * 2.0f));
         // Aimed well ahead of the head: the view is tilted up enough for a
         // strip of sky over the horizon (the clouds, the town's glow, the
         // birds); on a wall, at the head.
-        wantedTarget = in.head + f * (9.0f * zoom_ * (1.0f - wallAim_));
+        wantedTarget = in.head + f * (10.5f * zoom_ * (1.0f - wallAim_));
         stiffness = 3.0f;   // the smoothness is in the follow point and the angle
         break;
     }
@@ -329,7 +365,7 @@ void Camera::update(const Input& in)
         eye_ += (wantedEye - eye_) * k;
         // The chase camera aims a little quicker than it moves, so that the
         // snake stays in the picture.
-        const float kt = mode_ == CameraMode::Chase ? 1.0f - std::exp(-in.dt * 2.5f) : k;
+        const float kt = mode_ == CameraMode::Chase ? 1.0f - std::exp(-in.dt * 2.5f / std::sqrt(std::max(1.0f, in.pace))) : k;
         target_ += (wantedTarget - target_) * kt;
         // Never inside the ground.
         if (mode_ == CameraMode::Chase && in.groundAt) eye_.z = std::max(eye_.z, in.groundAt(glm::vec2(eye_)) + 0.5f);

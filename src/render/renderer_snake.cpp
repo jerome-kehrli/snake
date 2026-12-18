@@ -260,15 +260,8 @@ void Renderer::updateLook(float dt, const snake::Game& game)
             L().scared += (fear - L().scared) * std::min(1.0f, dt * (fear > L().scared ? 4.0f : 0.8f));
         }
         L().style.sag = board_.terraced() ? 0.08f : 0.0f;
-        if (L().rappel > 0.01f && L().path.head()) {
-            // The rope is tied at the top of the wall the head goes down.
-            const snake::Segment& h = *L().path.head();
-            const snake::Cell wallCell = snake::step(h.cell, h.down);
-            const glm::vec3 c = voxelCenter(board_, h.cell);
-            const glm::vec3 d = dirVec3(h.down);
-            const float top = board_.insideXY(wallCell) ? static_cast<float>(board_.level(wallCell.x, wallCell.y)) : c.z;
-            L().ropeAnchor = glm::vec3(c.x, c.y, top) + d * 0.5f - d * 0.30f + glm::vec3(0.0f, 0.0f, 0.12f);
-        }
+        // Ropes: abseiling down, a grapnel going up, swinging along.
+        updateRopes(dt, game);
         // Pebbles fall from under the snake on the walls.
         if (wall > 0.5f) {
             L().pebbleTimer -= dt * (0.6f + 0.4f * speed);
@@ -413,40 +406,8 @@ void Renderer::drawSnakes(Shader& s, bool shadowPass, const snake::Game& game, c
         }
         if (!shadowPass) s.set("uShed", 0.0f);
 
-        // Going down a wall, the snake abseils: a rope tied at the top.
-        if (L().rappel > 0.02f && !board.hasLadders() && headScale > 0.01f) {
-            // A loop around the neck, and the rope from its outer side.
-            glm::vec3 T, up;
-            const glm::vec3 neckLine = L().path.point(0.32f, &T, &up);
-            const float R = L().style.radius * 0.95f + 0.03f;
-            const glm::vec3 neck = neckLine + up * (R * 0.85f - SnakePath::kLift + L().style.headLift * 0.7f);
-            const glm::vec3 end = neck + up * R;
-            const glm::vec3 d = L().ropeAnchor - end;
-            const float len = glm::length(d);
-            if (len > 0.25f) {
-                const glm::vec3 z = d / len;
-                const glm::vec3 x = glm::normalize(glm::cross(std::fabs(z.z) < 0.9f ? glm::vec3(0, 0, 1) : glm::vec3(1, 0, 0), z));
-                const glm::vec3 y = glm::cross(z, x);
-                const float r = 0.024f * std::min(1.0f, L().rappel * 1.5f);
-                glm::mat4 m(1.0f);
-                m[0] = glm::vec4(x * r, 0.0f);
-                m[1] = glm::vec4(y * r, 0.0f);
-                m[2] = glm::vec4(z * len, 0.0f);
-                m[3] = glm::vec4(end, 1.0f);
-                const glm::vec3 hemp(0.62f, 0.45f, 0.24f);
-                draw(rope_, m, shaders::kMatPlain, hemp);
-                // The piton.
-                draw(bead_, glm::scale(glm::translate(I, L().ropeAnchor), glm::vec3(0.06f)), shaders::kMatPlain, glm::vec3(0.55f, 0.56f, 0.6f));
-                // The loop around the neck: a ring across the body.
-                glm::vec3 a = glm::normalize(glm::cross(T, up));
-                glm::mat4 loop(1.0f);
-                loop[0] = glm::vec4(a * R, 0.0f);
-                loop[1] = glm::vec4(up * R * 0.88f, 0.0f);
-                loop[2] = glm::vec4(T * R, 0.0f);
-                loop[3] = glm::vec4(neck, 1.0f);
-                draw(ring_, loop, shaders::kMatPlain, hemp);
-            }
-        }
+        // Ropes on the walls (3D map).
+        drawRopes(drawFn, headScale);
     }
     cur_ = 0;
     if (!shadowPass) {

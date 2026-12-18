@@ -9,6 +9,7 @@
 
 #pragma once
 
+#include <array>
 #include <functional>
 #include <memory>
 #include <random>
@@ -177,6 +178,19 @@ public:
     float screenPan(const glm::vec3& world) const;
     // True once per shed skin (for the sound).
     // A thunder clap to play: after `delay` seconds (the light comes first).
+    // A grapnel caught on a rim (for the sound).
+    bool takeClink(float* pan)
+    {
+        if (!clinkEvent_) return false;
+        clinkEvent_ = false;
+        *pan = clinkPan_;
+        return true;
+    }
+    // Ropes on the walls, for the tests: how many there are, and how many
+    // of them are tied to a snake.
+    int ropeCount(int snake = 0) const;
+    int ropesTied(int snake = 0) const;
+    void clearRopes();
     bool takeThunder(float* delay, float* volume, float* pan)
     {
         if (!thunderEvent_) return false;
@@ -213,6 +227,8 @@ private:
     void buildGrass();
     void renderShadowMap(const snake::Game& game);
     void renderLampShadows(const snake::Game& game);
+    // For the chase camera: the wall snake k is on or about to go onto.
+    void wallAhead(const snake::Game& game, int k, Camera::Input& ci) const;
     void drawObjects(Shader& shader, bool shadowPass, const snake::Game& game);
     // Draws a mesh: mesh, model, material, colour, flash, casts a shadow.
     using DrawFn = std::function<void(const Mesh&, const glm::mat4&, int, const glm::vec3&, float, bool)>;
@@ -286,6 +302,33 @@ private:
     Mesh terrainCliffs_;
     Mesh terrainRock_;
     Mesh rope_;
+    // A rope on a wall (3D map), as a chain of points: see renderer_rope.cpp.
+    struct Rope
+    {
+        static constexpr int kPoints = 20;
+        glm::vec3 p[kPoints]{};
+        glm::vec3 prev[kPoints]{};
+        glm::vec3 anchor{ 0.0f };    // the piton or the grapnel, on the rim
+        glm::vec3 tip{ 0.0f };       // where the far end is now (flying, or at the anchor)
+        glm::vec3 wallOut{ 0.0f };   // out of the wall it hangs on
+        glm::vec3 throwFrom{ 0.0f };
+        float face = 0.0f;           // the face of the wall: dot(p, wallOut) >= face
+        float top = 0.0f;            // the top of the wall
+        float length = 1.0f;
+        float throwT = 1.0f;         // < 1: the grapnel is still flying to the rim
+        float life = 0.0f;           // after it was let go: seconds before it is pulled up
+        bool active = false;
+        bool attached = false;       // tied to the snake
+        bool hook = false;           // a grapnel (thrown) rather than a piton
+    };
+    glm::vec3 ropeEnd() const;
+    void startRope(const glm::vec3& anchor, const glm::vec3& wallOut, float face, bool thrown);
+    void letGoRope();
+    void updateRopes(float dt, const snake::Game& game);
+    void drawRopes(const DrawFn& drawFn, float headScale);
+    void buildRopeMesh();
+    bool clinkEvent_ = false;
+    float clinkPan_ = 0.0f;
     Mesh beam_;                  // the cone of light under a street lamp
     Mesh ring_;
     Mesh apple_;
@@ -412,7 +455,11 @@ private:
         float climb = 0.0f;          // 0..1 going up a wall
         float rappel = 0.0f;         // 0..1 going down a wall
         float traverse = 0.0f;       // 0..1 going along a wall
-        glm::vec3 ropeAnchor{ 0.0f };
+        std::array<Rope, 3> ropes{};
+        int ropeCurrent = -1;        // the rope tied to the snake, if any
+        int ropeKey = -1;            // the wall column and move it is for
+        MeshData ropeData;           // all its ropes, as smooth tubes
+        Mesh ropeMesh;
         float pebbleTimer = 0.0f;
         float growth = 0.0f;         // 0 juvenile .. 1 adult
         float headYaw = 0.0f;        // looking towards the food

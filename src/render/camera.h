@@ -9,6 +9,8 @@
 
 #pragma once
 
+#include <algorithm>
+#include <cmath>
 #include <functional>
 
 #include <glm/glm.hpp>
@@ -47,6 +49,12 @@ public:
         glm::vec2 boardHalf{ 9.0f };  // half size of the board, walls included
         float wallHeight = 0.34f;
         float aspect = 16.0f / 9.0f;  // of the viewport
+        float pace = 1.0f;            // snake speed relative to its starting speed
+        // The wall the snake is on, or is about to go onto (up, down or
+        // across): the way towards it (horizontal; zero if none), and in
+        // how many seconds the head gets there (0: on it).
+        glm::vec3 wallToward{ 0.0f };
+        float wallIn = 0.0f;
     };
 
     void update(const Input& in);
@@ -106,6 +114,16 @@ private:
     bool chaseSet_ = false;
     bool flipping_ = false;
     float flipHold_ = 0.0f;           // seconds before it may change sides again
+    float wallAngle_ = 0.0f;          // facing the wall the snake is on (or was on)
+    float wallHold_ = 0.0f;           // seconds it keeps facing it after the snake left it
+    float wallTurn_ = 0.0f;           // eases the turn towards a wall in
+public:
+    // Starts turning to a wall this many seconds before the head gets
+    // there: earlier for a faster snake, so that it can turn slower still.
+    static float wallLead(float pace) { return 4.0f * std::sqrt(std::clamp(pace, 1.0f, 3.0f)); }
+private:
+    glm::vec2 heading_{ 0.0f };       // the snake's way, averaged over its last turns
+    float headingAngle_ = 0.0f;
     glm::vec3 follow_{ 0.0f };        // the point it follows, lagging the head
     float lift_ = 0.0f;               // extra height to see over the levels
     float wallAim_ = 0.0f;            // 0 aims ahead of the head .. 1 at the head (on a wall)

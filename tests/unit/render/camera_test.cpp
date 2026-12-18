@@ -274,8 +274,8 @@ TEST(CameraChase, StartsBehindTheHeadAtItsDistance)
     in.head = glm::vec3(2.0f, 3.0f, 0.22f);
     in.headForward = glm::vec3(0.0f, 1.0f, 0.0f);
     c.update(in);
-    expectNear(c.position(), in.head + glm::vec3(0.0f, -12.0f, 7.5f), 1e-4f);
-    expectNear(c.target(), in.head + glm::vec3(0.0f, 9.0f, 0.0f), 1e-4f);   // looking well ahead of the head
+    expectNear(c.position(), in.head + glm::vec3(0.0f, -14.0f, 8.75f), 1e-4f);
+    expectNear(c.target(), in.head + glm::vec3(0.0f, 10.5f, 0.0f), 1e-4f);   // looking well ahead of the head
 }
 
 // Tilted up enough that the top of the view shows a strip of sky over the
@@ -308,7 +308,7 @@ TEST(CameraChase, FollowsBehindAndKeepsItsDistance)
         c.update(in);
         const glm::vec3 toHead = in.head - c.position();
         EXPECT_GT(toHead.y, 6.0f);                         // behind
-        EXPECT_LT(glm::length(glm::vec2(toHead)), 16.0f);  // not left behind
+        EXPECT_LT(glm::length(glm::vec2(toHead)), 18.5f);  // not left behind
         EXPECT_NEAR(toHead.x, 0.0f, 1e-3f);
         EXPECT_GT(c.position().z, in.head.z + 5.0f);       // above
     }
@@ -330,8 +330,155 @@ TEST(CameraChase, TurnsSlowlyAfterTheSnake)
     for (int i = 0; i < 30 * 20; ++i) c.update(in);
     // Later: behind the new one.
     const glm::vec3 e = in.head - c.position();
-    EXPECT_NEAR(e.x, 12.0f, 0.2f);
+    EXPECT_NEAR(e.x, 14.0f, 0.2f);
     EXPECT_NEAR(e.y, 0.0f, 0.2f);
+}
+
+// A fast snake zigzags: the camera follows its average way and swings much
+// less than for a slow one; it still ends up behind a lasting turn.
+namespace {
+float zigzagSwing(float pace)
+{
+    Camera c;
+    c.setMode(CameraMode::Chase);
+    Camera::Input in = board();
+    in.pace = pace;
+    in.headForward = glm::vec3(0.0f, 1.0f, 0.0f);
+    c.update(in);
+    float lo = 1e9f, hi = -1e9f;
+    for (int i = 0; i < 30 * 60; ++i) {
+        // Right, up, right, up...: a turn every 1.5 s.
+        in.headForward = (i / 45) % 2 ? glm::vec3(1.0f, 0.0f, 0.0f) : glm::vec3(0.0f, 1.0f, 0.0f);
+        c.update(in);
+        if (i > 30 * 54) {   // once settled
+            const glm::vec3 d = in.head - c.position();
+            const float a = std::atan2(d.x, d.y);
+            lo = std::min(lo, a);
+            hi = std::max(hi, a);
+        }
+    }
+    return glm::degrees(hi - lo);
+}
+}
+
+TEST(CameraChase, SwingsLessWhenTheSnakeIsFast)
+{
+    const float slow = zigzagSwing(1.0f), fast = zigzagSwing(2.8f);
+    EXPECT_GT(slow, 4.0f);   // the slow one does swing
+    EXPECT_LT(fast, slow * 0.5f);
+    EXPECT_LT(fast, 5.0f);
+}
+
+TEST(CameraChase, AFastSnakeStillGetsTheCameraBehindIt)
+{
+    Camera c;
+    c.setMode(CameraMode::Chase);
+    Camera::Input in = board();
+    in.pace = 2.8f;
+    in.headForward = glm::vec3(0.0f, 1.0f, 0.0f);
+    c.update(in);
+    in.headForward = glm::vec3(1.0f, 0.0f, 0.0f);
+    for (int i = 0; i < 30 * 40; ++i) c.update(in);
+    const glm::vec3 e = in.head - c.position();
+    EXPECT_NEAR(e.x, 14.0f, 0.3f);
+    EXPECT_NEAR(e.y, 0.0f, 0.3f);
+}
+
+// Going down a wall ahead: the camera goes round to face the wall before
+// the head gets there, holds on a while after it left, then comes back
+// behind.
+TEST(CameraChase, FacesAWallTheSnakeIsAboutToGoDown)
+{
+    Camera c;
+    c.setMode(CameraMode::Chase);
+    Camera::Input in = board();
+    in.headForward = glm::vec3(0.0f, 1.0f, 0.0f);
+    c.update(in);
+    // The wall is coming, on the far side of the edge: facing it means
+    // looking back, from beyond the edge (camera north of the head).
+    in.wallToward = glm::vec3(0.0f, -1.0f, 0.0f);
+    const float lead = Camera::wallLead(in.pace);
+    for (int i = 0; i < static_cast<int>(lead / kDt); ++i) {
+        in.wallIn = lead - static_cast<float>(i) * kDt;
+        c.update(in);
+    }
+    in.wallIn = 0.0f;   // now on it
+    for (int i = 0; i < 30; ++i) c.update(in);
+    EXPECT_GT(c.position().y, in.head.y + 8.0f);
+    EXPECT_NEAR(c.position().x, in.head.x, 3.0f);   // within about 15 degrees
+    // Off the wall: still facing it for a moment...
+    in.wallToward = glm::vec3(0.0f);
+    for (int i = 0; i < 30; ++i) c.update(in);
+    EXPECT_GT(c.position().y, in.head.y + 8.0f);
+    // ... then back behind the snake.
+    for (int i = 0; i < 30 * 30; ++i) c.update(in);
+    EXPECT_LT(c.position().y, in.head.y - 8.0f);
+}
+
+// Going round to a wall: never fast, and slower for a fast snake.
+namespace {
+float fastestWallTurn(float pace)
+{
+    Camera c;
+    c.setMode(CameraMode::Chase);
+    Camera::Input in = board();
+    in.pace = pace;
+    in.headForward = glm::vec3(0.0f, 1.0f, 0.0f);
+    c.update(in);
+    in.wallToward = glm::vec3(0.0f, -1.0f, 0.0f);
+    in.wallIn = 1.0f;
+    float last = std::atan2(c.position().x - in.head.x, in.head.y - c.position().y), fastest = 0.0f;
+    for (int i = 0; i < 30 * 15; ++i) {
+        c.update(in);
+        const float a = std::atan2(c.position().x - in.head.x, in.head.y - c.position().y);
+        float d = a - last;
+        while (d > 3.14159265f) d -= 6.2831853f;
+        while (d < -3.14159265f) d += 6.2831853f;
+        fastest = std::max(fastest, std::fabs(d) / kDt);
+        last = a;
+    }
+    return glm::degrees(fastest);
+}
+}
+
+TEST(CameraChase, TurnsToAWallGentlyAndSlowerWhenFast)
+{
+    const float slow = fastestWallTurn(1.0f), fast = fastestWallTurn(2.8f);
+    EXPECT_GT(slow, 20.0f);   // it does turn
+    EXPECT_LE(slow, 52.0f);
+    EXPECT_LT(fast, slow * 0.7f);
+}
+
+// Climbing a wall straight ahead: facing it is being behind the snake,
+// nothing moves.
+TEST(CameraChase, StaysBehindASnakeClimbingAWall)
+{
+    Camera c;
+    c.setMode(CameraMode::Chase);
+    Camera::Input in = board();
+    in.headForward = glm::vec3(0.0f, 1.0f, 0.0f);
+    c.update(in);
+    const glm::vec3 before = c.position();
+    in.wallToward = glm::vec3(0.0f, 1.0f, 0.0f);
+    in.wallIn = 1.0f;
+    for (int i = 0; i < 60; ++i) c.update(in);
+    EXPECT_NEAR(c.position().x, before.x, 1e-3f);
+    EXPECT_NEAR(c.position().y, before.y, 1e-3f);
+}
+
+// A wall still far ahead does not move the camera yet.
+TEST(CameraChase, IgnoresAWallStillFarAhead)
+{
+    Camera c;
+    c.setMode(CameraMode::Chase);
+    Camera::Input in = board();
+    in.headForward = glm::vec3(0.0f, 1.0f, 0.0f);
+    c.update(in);
+    const glm::vec3 before = c.position();
+    in.wallToward = glm::vec3(1.0f, 0.0f, 0.0f);
+    in.wallIn = Camera::wallLead(in.pace) + 1.0f;
+    for (int i = 0; i < 60; ++i) c.update(in);
+    EXPECT_NEAR(c.position().x, before.x, 1e-3f);
 }
 
 TEST(CameraChase, NeverGoesUnderTheGround)

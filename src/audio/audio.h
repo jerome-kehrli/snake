@@ -51,6 +51,7 @@ enum class Sound
     Moo,           // a cow in its paddock
     Baa,           // a sheep
     Neigh,         // a horse in the meadow
+    Clink,         // a grapnel catching on a rim
     Count
 };
 

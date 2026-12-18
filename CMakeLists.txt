@@ -187,6 +187,7 @@ add_library(snake_render STATIC
     src/render/renderer_world.cpp
     src/render/renderer_life.cpp
     src/render/renderer_snake.cpp
+    src/render/renderer_rope.cpp
     src/render/renderer_hud.cpp
     src/render/renderer_scenery.cpp
     src/render/renderer_farm.cpp

@@ -507,6 +507,10 @@ void App::frame(float dt)
     renderer->update(dt, *game);
     if (renderer->takeShedEvent() && audio && screen != Screen::Title) audio->play(audio::Sound::Shed, 0.8f);
     float delay = 0.0f, volume = 1.0f, pan = 0.0f;
+    {
+        float clinkPan = 0.0f;
+        if (renderer->takeClink(&clinkPan) && audio) audio->play(audio::Sound::Clink, 0.6f, clinkPan);
+    }
     if (renderer->takeThunder(&delay, &volume, &pan) && audio) audio->play(audio::Sound::Thunder, volume * 1.8f, pan, delay);   // the mixer's limiter keeps it clean
     glm::vec3 chirpAt;
     if (renderer->takeChirp(&chirpAt) && audio) audio->play(audio::Sound::Chirp, 0.35f, renderer->screenPan(chirpAt) * 0.8f);

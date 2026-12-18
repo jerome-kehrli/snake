@@ -36,7 +36,7 @@ const char* const kNames[] = { "eat", "golden", "mouse_caught", "mouse_appears",
                                "death", "new_best", "win", "shed", "menu_move", "menu_select", "thunder", "chirp",
                                "hawk_cry", "croak", "growl", "deer_call", "thump", "creak", "burrow", "wing_flap",
                                "splash", "hiss", "caw", "yip", "slide", "hoot", "frog_chorus", "honk", "hail",
-                               "moo", "baa", "neigh" };
+                               "moo", "baa", "neigh", "clink" };
 constexpr size_t kCount = static_cast<size_t>(audio::Sound::Count);
 static_assert(sizeof(kNames) / sizeof(kNames[0]) == kCount, "a name per sound");
 
