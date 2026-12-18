@@ -92,6 +92,9 @@ public:
 
     Camera& camera() { return camera_; }
     // Two players: each one sees its own snake, on its half of the window.
+    // The street lamps' shadows (on unless the quality is low); off: as without.
+    void setLampShadows(bool on) { lampShadowsAllowed_ = on; }
+    bool lampShadowsOn() const { return lampShadowOn_; }
     void setSplitScreen(bool on) { split_ = on; }
     // Where the autumn leaves lie along the walls (for the tests).
     std::vector<glm::vec3> leafPositions() const
@@ -209,10 +212,12 @@ private:
     void updateEnvironment(float dt);
     void buildGrass();
     void renderShadowMap(const snake::Game& game);
+    void renderLampShadows(const snake::Game& game);
     void drawObjects(Shader& shader, bool shadowPass, const snake::Game& game);
     // Draws a mesh: mesh, model, material, colour, flash, casts a shadow.
     using DrawFn = std::function<void(const Mesh&, const glm::mat4&, int, const glm::vec3&, float, bool)>;
     void drawWorld(Shader& s, bool shadowPass, const snake::Game& game, const DrawFn& draw);
+    void drawTrees(Shader& s, bool shadowPass, const DrawFn& draw);
     void drawLife(Shader& s, bool shadowPass, const snake::Game& game, const DrawFn& draw);
     void drawSnakes(Shader& s, bool shadowPass, const snake::Game& game, const DrawFn& draw);
     void drawGhost(const snake::Game& game);
@@ -331,6 +336,21 @@ private:
     glm::mat4 lightViewProjNear_{ 1.0f };
     bool shadowNearOn_ = false;
     int shadowSize_ = 3072;
+    // The street lamps' shadows at night: one map for each lamp, looking down
+    // from its lantern (a quarter of one texture each). What stands still is
+    // drawn now and then, in one texture; what moves, each frame, in another.
+    static constexpr int kLampShadowSize = 2048;
+    GLuint lampFbo_ = 0;
+    GLuint lampTex_ = 0;
+    GLuint lampStillFbo_ = 0;
+    GLuint lampStillTex_ = 0;
+    glm::mat4 lampViewProj_[4]{};
+    bool lampShadowOn_ = false;
+    bool lampStillDirty_ = true;   // every lamp's still part must be drawn again
+    int lampStillNext_ = 0;        // the lamp whose still part is redrawn next
+    float lampStillTime_ = 0.0f;
+    int lampPass_ = 0;             // drawing a lamp's map: 1 what stands still, 2 what moves
+    bool lampShadowsAllowed_ = true;
     glm::mat4 lightViewProj_{ 1.0f };
 
     Camera camera_;

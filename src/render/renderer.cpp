@@ -35,6 +35,10 @@ Renderer::~Renderer()
     if (reflTex_) glDeleteTextures(1, &reflTex_);
     if (shadowNearTex_) glDeleteTextures(1, &shadowNearTex_);
     if (shadowNearFbo_) glDeleteFramebuffers(1, &shadowNearFbo_);
+    if (lampTex_) glDeleteTextures(1, &lampTex_);
+    if (lampFbo_) glDeleteFramebuffers(1, &lampFbo_);
+    if (lampStillTex_) glDeleteTextures(1, &lampStillTex_);
+    if (lampStillFbo_) glDeleteFramebuffers(1, &lampStillFbo_);
     if (reflDepth_) glDeleteTextures(1, &reflDepth_);
     if (reflFbo_) glDeleteFramebuffers(1, &reflFbo_);
     if (cloudTex_) glDeleteTextures(1, &cloudTex_);
@@ -691,7 +695,15 @@ void Renderer::update(float dt, const snake::Game& game)
         const int y = std::clamp(static_cast<int>(std::floor(p.y + hh)), 0, board_.height() - 1);
         return (board_.terraced() ? static_cast<float>(rimBase(board_, x, y)) : 0.0f) + 0.34f;
     };
-    if (watchAnimal_ && !game.visitor().active && game.eagle().active) {
+    // Only what is in sight: the animals and the birds come from far away in
+    // the forest (and go back there), deep in the haze.
+    const float bw = static_cast<float>(board_.width()), bh = static_cast<float>(board_.height());
+    auto seen = [](const snake::Visitor& v) {
+        return v.active && v.pos > -20.0f && v.pos - static_cast<float>(v.length - 1) < static_cast<float>(v.last()) + 20.0f;
+    };
+    auto seenBird = [&](float x, float y) { return std::hypot(x - 0.5f * bw, y - 0.5f * bh) < extent_ + 20.0f; };
+    const bool visitorSeen = seen(game.visitor()) || seen(game.fox());
+    if (watchAnimal_ && !visitorSeen && game.eagle().active && seenBird(game.eagle().x, game.eagle().y)) {
         const snake::Eagle& e = game.eagle();
         ci.head = glm::vec3(e.x - 0.5f * static_cast<float>(board_.width()), e.y - 0.5f * static_cast<float>(board_.height()), e.z);
         const float h = std::max(1e-3f, std::hypot(e.vx, e.vy));
@@ -699,14 +711,14 @@ void Renderer::update(float dt, const snake::Game& game)
         ci.portraitScale = 2.4f;
         ci.headUp = glm::vec3(0, 0, 1);
         ci.headMotion = ci.headForward;
-    } else if (watchAnimal_ && !game.visitor().active && game.crow().active) {
+    } else if (watchAnimal_ && !visitorSeen && game.crow().active && seenBird(game.crow().x, game.crow().y)) {
         const snake::Crow& c = game.crow();
         ci.head = glm::vec3(c.x - 0.5f * static_cast<float>(board_.width()), c.y - 0.5f * static_cast<float>(board_.height()), c.z);
         ci.headForward = glm::vec3(0.0f, -1.0f, 0.0f);
         ci.portraitScale = 1.2f;
         ci.headUp = glm::vec3(0, 0, 1);
         ci.headMotion = ci.headForward;
-    } else if (watchAnimal_ && !game.visitor().active
+    } else if (watchAnimal_ && !visitorSeen
                && (game.mouse().active || game.frog().active || game.hedgehog().active || game.windfall().active)) {
         const snake::Bonus& b = game.mouse().active ? game.mouse() : game.frog().active ? game.frog()
                               : game.hedgehog().active ? game.hedgehog() : game.windfall();
@@ -715,11 +727,12 @@ void Renderer::update(float dt, const snake::Game& game)
         ci.portraitScale = 1.0f;
         ci.headUp = glm::vec3(0, 0, 1);
         ci.headMotion = ci.headForward;
-    } else if (watchAnimal_ && (game.visitor().active || game.fox().active)) {
-        const snake::Visitor& v = game.fox().active ? game.fox() : game.visitor();
+    } else if (watchAnimal_ && visitorSeen) {
+        const bool fox = seen(game.fox());
+        const snake::Visitor& v = fox ? game.fox() : game.visitor();
         const float size = v.kind == snake::VisitorKind::Rabbit ? 1.1f : 2.2f;
         ci.head = visitorPoint(v, v.pos - 0.3f) + glm::vec3(0.0f, 0.0f, size * 0.25f);
-        ci.headForward = glm::vec3(std::cos(anims_[game.fox().active ? 1 : 0].yaw), std::sin(anims_[game.fox().active ? 1 : 0].yaw), 0.0f);
+        ci.headForward = glm::vec3(std::cos(anims_[fox ? 1 : 0].yaw), std::sin(anims_[fox ? 1 : 0].yaw), 0.0f);
         ci.portraitScale = size;
         ci.headUp = glm::vec3(0, 0, 1);
         ci.headMotion = ci.headForward;
@@ -1073,9 +1086,12 @@ void Renderer::drawObjects(Shader& s, bool shadowPass, const snake::Game& game)
     const bool prof = !shadowPass && !reflectionPass_;
     if (prof) GpuProfile::get().begin("  world (terrain, trees...)");
     drawWorld(s, shadowPass, game, draw);
+    // (a lamp's map: what stands still was all in drawWorld; the moths
+    // fluttering round the lanterns would throw giant shadows)
+    if (lampPass_ == 1) return;
     if (prof) GpuProfile::get().begin("  animals, food");
     drawLife(s, shadowPass, game, draw);
-    drawNightLife(s, shadowPass, game, draw);
+    if (lampPass_ == 0) drawNightLife(s, shadowPass, game, draw);
     if (prof) GpuProfile::get().begin("  snakes");
     drawSnakes(s, shadowPass, game, draw);
     if (prof) GpuProfile::get().begin("  ground");
@@ -1138,6 +1154,97 @@ void Renderer::renderShadowMap(const snake::Game& game)
         drawObjects(shadow_, true, game);
         lightViewProj_ = keep;
     }
+    glDisable(GL_POLYGON_OFFSET_FILL);
+}
+
+namespace {
+
+// A depth texture to compare against (a shadow map), and its framebuffer.
+void makeShadowTarget(GLuint& tex, GLuint& fbo, int size)
+{
+    glGenTextures(1, &tex);
+    glBindTexture(GL_TEXTURE_2D, tex);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, size, size, 0, GL_DEPTH_COMPONENT, GL_FLOAT, nullptr);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_MODE, GL_COMPARE_REF_TO_TEXTURE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_FUNC, GL_LEQUAL);
+    glGenFramebuffers(1, &fbo);
+    glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, tex, 0);
+    glDrawBuffer(GL_NONE);
+    glReadBuffer(GL_NONE);
+}
+
+}  // namespace
+
+void Renderer::renderLampShadows(const snake::Game& game)
+{
+    bool lit = false;
+    for (const Lamp& l : lamps_) lit = lit || l.level > 0.0f;
+    const bool was = lampShadowOn_;
+    lampShadowOn_ = lit && quality_ != Quality::Low && lampShadowsAllowed_;
+    if (!lampShadowOn_) return;
+    if (!lampTex_) {
+        makeShadowTarget(lampTex_, lampFbo_, kLampShadowSize);
+        makeShadowTarget(lampStillTex_, lampStillFbo_, kLampShadowSize);
+        lampStillDirty_ = true;
+    }
+    if (!was) lampStillDirty_ = true;   // (stale: the lamps were off)
+
+    // Each lamp looks straight down from its lantern, as wide as its light
+    // goes (75 degrees all round; beyond, the light is faint and the shadows
+    // fade out).
+    for (int i = 0; i < 4; ++i) {
+        const Lamp& l = lamps_[i];
+        const glm::vec3 eye = l.head - glm::vec3(0.0f, 0.0f, 0.1f);
+        lampViewProj_[i] = glm::perspective(glm::radians(150.0f), 1.0f, 0.15f, 40.0f) *
+                           glm::lookAt(eye, eye - glm::vec3(0.0f, 0.0f, 1.0f), l.inward);
+    }
+
+    const int q = kLampShadowSize / 2;
+    const glm::mat4 keep = lightViewProj_;
+    glEnable(GL_DEPTH_TEST);
+    glEnable(GL_POLYGON_OFFSET_FILL);
+    glPolygonOffset(2.0f, 4.0f);
+    shadow_.use();
+    shadow_.set("uTime", time_);
+    auto pass = [&](int i, int part) {
+        glViewport((i & 1) * q, (i >> 1) * q, q, q);
+        lightViewProj_ = lampViewProj_[i];
+        shadow_.set("uLightViewProj", lightViewProj_);
+        lampPass_ = part;
+        drawObjects(shadow_, true, game);
+    };
+
+    // What stands still: all of it after a new board, then one lamp now and
+    // then (the snow settles, the lightning leaves a rock).
+    glBindFramebuffer(GL_FRAMEBUFFER, lampStillFbo_);
+    glEnable(GL_SCISSOR_TEST);
+    for (int i = 0; i < 4; ++i) {
+        const bool now = lampStillDirty_ || (i == lampStillNext_ && std::fabs(time_ - lampStillTime_) > 0.5f);
+        if (!now) continue;
+        glScissor((i & 1) * q, (i >> 1) * q, q, q);
+        glClear(GL_DEPTH_BUFFER_BIT);
+        pass(i, 1);
+        if (!lampStillDirty_) {
+            lampStillNext_ = (lampStillNext_ + 1) & 3;
+            lampStillTime_ = time_;
+        }
+    }
+    glDisable(GL_SCISSOR_TEST);
+    lampStillDirty_ = false;
+
+    // Then what moves, in its own map (the shader looks in both).
+    glBindFramebuffer(GL_FRAMEBUFFER, lampFbo_);
+    glClear(GL_DEPTH_BUFFER_BIT);
+    for (int i = 0; i < 4; ++i)
+        if (lamps_[i].level > 0.0f) pass(i, 2);
+
+    lampPass_ = 0;
+    lightViewProj_ = keep;
     glDisable(GL_POLYGON_OFFSET_FILL);
 }
 
@@ -1210,7 +1317,11 @@ void Renderer::setLitCommon(Shader& s, const glm::mat4& viewProj)
         const std::string n = std::to_string(i);
         s.set(("uLampPos[" + n + "]").c_str(), lamps_[i].head - glm::vec3(0.0f, 0.0f, 0.1f));
         s.set(("uLampOn[" + n + "]").c_str(), lamps_[i].level);
+        s.set(("uLampViewProj[" + n + "]").c_str(), lampViewProj_[i]);
     }
+    s.set("uLampShadow", 7);
+    s.set("uLampShadowMoving", 8);
+    s.set("uLampShadowOn", lampShadowOn_ ? 1.0f : 0.0f);
     s.set("uLampColor", glm::vec3(1.0f, 0.74f, 0.45f) * 4.2f);
     s.set("uLampRange", 0.95f * extent_ + 1.0f);
     s.set("uWindDir", wind_.direction());
@@ -1734,7 +1845,14 @@ void Renderer::render(const snake::Game& game, int width, int height, GLuint tar
     selectShaderVariants();
     GpuProfile::get().begin("shadow maps");
     renderShadowMap(game);
+    GpuProfile::get().begin("lamp shadow maps");
+    renderLampShadows(game);
     GpuProfile::get().end();
+    glActiveTexture(GL_TEXTURE0 + 7);
+    glBindTexture(GL_TEXTURE_2D, lampShadowOn_ ? lampStillTex_ : 0);
+    glActiveTexture(GL_TEXTURE0 + 8);
+    glBindTexture(GL_TEXTURE_2D, lampShadowOn_ ? lampTex_ : 0);
+    glActiveTexture(GL_TEXTURE0);
 
     if (split_ && game.players() > 1) {
         // Split screen: player 1 on the left, player 2 on the right.

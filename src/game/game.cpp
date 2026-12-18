@@ -20,10 +20,18 @@ namespace {
 // go back there: out of sight, past the haze, not to pop up or vanish in view
 // (cells from the edge of the board).
 constexpr float kOffstage = 60.0f;
-// Within this distance they go at their own pace; farther out, unseen, they
-// hurry (so that they do not take much longer to come).
-constexpr float kInSight = 24.0f;
-constexpr float kOffstageHurry = 6.0f;
+// Within kNear of the board they go at their own pace; farther out they
+// hurry, more and more, up to kOffstageHurry times beyond kFar (in the haze):
+// they do not take longer to come than when they came from nearer.
+constexpr float kNear = 10.0f;
+constexpr float kFar = 24.0f;
+constexpr float kOffstageHurry = 8.0f;
+// How much quicker, `out` cells away from the board.
+float hurry(float out)
+{
+    const float t = std::clamp((out - kNear) / (kFar - kNear), 0.0f, 1.0f);
+    return 1.0f + (kOffstageHurry - 1.0f) * t * t * (3.0f - 2.0f * t);
+}
 } // namespace
 
 int Visitor::frontIndex() const
@@ -547,7 +555,7 @@ void Game::updateCrow(float dt)
         return;
     }
     // Far out of sight, it hurries.
-    if (std::hypot(c.x - c.cx, c.y - c.cy) > std::max(c.cx, c.cy) + kInSight) dt *= kOffstageHurry;
+    dt *= hurry(std::hypot(c.x - c.cx, c.y - c.cy) - std::max(c.cx, c.cy));
     c.time += dt;
     const float ax = static_cast<float>(c.apple.x) + 0.5f;
     const float ay = static_cast<float>(c.apple.y) + 0.5f;
@@ -698,7 +706,7 @@ void Game::updateEagle(float dt)
         return;
     }
     // Far out of sight, it hurries.
-    if (std::hypot(e.x - e.cx, e.y - e.cy) > std::max(e.cx, e.cy) + kInSight) dt *= kOffstageHurry;
+    dt *= hurry(std::hypot(e.x - e.cx, e.y - e.cy) - std::max(e.cx, e.cy));
     e.time += dt;
     // Where a mouse or a frog stands (between two cells when it moves).
     auto preyAt = [](const Bonus& b, float* px, float* py, float* pz) {
@@ -829,9 +837,8 @@ void Game::updateVisitor(Visitor& v, float dt)
     }
 
     float spd = v.speed;
-    // Far out in the forest, all of it out of sight: it hurries.
-    if (v.pos < -kInSight || v.pos - static_cast<float>(v.length - 1) > static_cast<float>(v.last()) + kInSight)
-        spd *= kOffstageHurry;
+    // Far out in the forest: it hurries (all of it, the tail too, is that far).
+    spd *= hurry(std::max(-v.pos, v.pos - static_cast<float>(v.length - 1) - static_cast<float>(v.last())));
     const int f = v.frontIndex();
     if (v.kind == VisitorKind::Rabbit && f >= 0) {
         // The rabbit runs when a snake comes close.

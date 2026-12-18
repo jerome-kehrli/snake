@@ -485,6 +485,38 @@ uniform mat4 uLightViewProjNear;
 uniform sampler2DShadow uShadowMapNear;
 uniform float uShadowNearOn;
 uniform sampler2D uTrail;    // where the snake went through the grass
+// The street lamps' shadows: one map for each lamp (a quarter of the texture
+// each), looking straight down from its lantern.
+uniform mat4 uLampViewProj[4];
+uniform sampler2DShadow uLampShadow;        // what stands still
+uniform sampler2DShadow uLampShadowMoving;  // what moves
+uniform float uLampShadowOn;
+
+float lampShadow(int i, vec3 P, vec3 N, float dist)
+{
+    if (uLampShadowOn < 0.5) return 1.0;
+    // (the texels grow with the distance from the lamp, so does the offset)
+    vec4 lp = uLampViewProj[i] * vec4(P + N * (0.025 + 0.012 * dist), 1.0);
+    if (lp.w <= 0.0) return 1.0;
+    vec3 c = lp.xyz / lp.w;
+    float edge = 1.0 - max(abs(c.x), abs(c.y));
+    if (edge <= 0.0 || c.z > 1.0) return 1.0;
+    c = c * 0.5 + 0.5;
+    const float texel = 1.0 / 2048.0;
+    vec2 base = vec2(float(i & 1), float(i >> 1)) * 0.5;
+    vec2 lo = base + 2.0 * texel;
+    vec2 hi = base + 0.5 - 2.0 * texel;
+    // Soft edges (the lantern is not a point): four taps of 2x2.
+    float a = hash12(gl_FragCoord.xy) * 6.2831;
+    mat2 rot = mat2(cos(a), sin(a), -sin(a), cos(a));
+    float s = 0.0;
+    for (int k = 0; k < 4; ++k) {
+        vec2 o = rot * vec2(k == 0 ? -1.0 : k == 1 ? 1.0 : 0.0, k == 2 ? -1.0 : k == 3 ? 1.0 : 0.0) * 1.6 * texel;
+        vec3 at = vec3(clamp(base + c.xy * 0.5 + o, lo, hi), c.z - 0.00005);
+        s += texture(uLampShadow, at) * texture(uLampShadowMoving, at);
+    }
+    return mix(1.0, s * 0.25, smoothstep(0.0, 0.08, edge));
+}
 
 // Shadows of the clouds drifting over the land.
 float cloudShadow(vec3 P)
@@ -658,6 +690,8 @@ vec3 lighting(vec3 albedo, vec3 N, vec3 P, float shininess, float specular, floa
         float cone = smoothstep(0.12, 0.55, Ll.z);
         float reach = 1.0 - smoothstep(0.45 * uLampRange, uLampRange, length(d.xy));
         vec3 c = uLampColor * uLampOn[i] * cone * reach / (1.0 + 0.06 * dist2);
+        if (c.r + c.g + c.b < 0.002) continue;
+        c *= lampShadow(i, P, N, sqrt(dist2));
         float nl = max(dot(N, Ll), 0.0);
         vec3 Hl = normalize(Ll + V);
         col += albedo * c * nl;

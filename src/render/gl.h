@@ -68,6 +68,7 @@ typedef std::ptrdiff_t GLintptr;
 #define GL_BLEND                          0x0BE2
 #define GL_TEXTURE_2D                     0x0DE1
 #define GL_POLYGON_OFFSET_FILL            0x8037
+#define GL_SCISSOR_TEST                   0x0C11
 #define GL_MULTISAMPLE                    0x809D
 #define GL_PROGRAM_POINT_SIZE             0x8642
 
@@ -148,6 +149,7 @@ typedef std::ptrdiff_t GLintptr;
     X(void, GetQueryObjectui64v, (GLuint id, GLenum pname, GLuint64* params)) \
     X(void, ClearColor, (GLfloat r, GLfloat g, GLfloat b, GLfloat a)) \
     X(void, Viewport, (GLint x, GLint y, GLsizei w, GLsizei h)) \
+    X(void, Scissor, (GLint x, GLint y, GLsizei w, GLsizei h)) \
     X(void, Enable, (GLenum cap)) \
     X(void, Disable, (GLenum cap)) \
     X(void, BlendFunc, (GLenum s, GLenum d)) \
@@ -234,6 +236,7 @@ SNAKE_GL_FUNCTIONS(SNAKE_GL_DECLARE)
 #define glClear snake_glClear
 #define glClearColor snake_glClearColor
 #define glViewport snake_glViewport
+#define glScissor snake_glScissor
 #define glEnable snake_glEnable
 #define glDisable snake_glDisable
 #define glBlendFunc snake_glBlendFunc

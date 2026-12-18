@@ -140,6 +140,7 @@ void Renderer::buildBoard()
 
 void Renderer::buildLamps()
 {
+    lampStillDirty_ = true;
     // One lamp outside each corner, its arm reaching over the corner.
     const float hw = 0.5f * static_cast<float>(board_.width());
     const float hh = 0.5f * static_cast<float>(board_.height());
@@ -223,6 +224,14 @@ void Renderer::drawWorld(Shader& s, bool shadowPass, const snake::Game& game, co
     (void)cfg;
     (void)board;
     (void)shadowPass;
+
+    // A street lamp's shadow map, what moves (redrawn each frame): the trees
+    // bending in the wind, the farm animals with the cottage and the pond.
+    if (lampPass_ == 2) {
+        drawTrees(s, shadowPass, drawFn);
+        drawScenery(s, shadowPass, drawFn);
+        return;
+    }
 
     // Walls, rocks (the ground is drawn last, see drawObjects).
     draw(walls_, I, shaders::kMatStone, glm::vec3(1.0f));
@@ -322,24 +331,11 @@ void Renderer::drawWorld(Shader& s, bool shadowPass, const snake::Game& game, co
 
     drawMemory(s, shadowPass, game, drawFn);
 
-    // Trees, bending in the wind.
-    for (const TreeInstance& t : trees_) {
-        const TreeType& type = treeTypes_[static_cast<size_t>(t.type)];
-        {
-            const float h = type.height * t.scale;
-            const glm::vec3 lo(t.pos - glm::vec2(0.6f * h + 1.0f), -0.2f);
-            const glm::vec3 hi(t.pos + glm::vec2(0.6f * h + 1.0f), 1.3f * h + 0.5f);
-            if (!boxVisible(viewProj, lo, hi)) continue;
-        }
-        s.set("uSway", treeSway(t));
-        draw(*type.trunk, t.model, shaders::kMatBark, glm::vec3(1.0f));
-        if (!shadowPass) s.set("uFoliageKind", type.round ? 0 : 1);
-        draw(*type.foliage, t.model, shaders::kMatFoliage, type.round ? t.tint : t.tint * glm::vec3(0.75f, 0.85f, 0.9f));
-    }
-    s.set("uSway", glm::vec4(0.0f));
+    if (lampPass_ == 0) drawTrees(s, shadowPass, drawFn);
 
-    // The street lamps: cast iron, a swan neck arm, a flat lantern.
-    {
+    // The street lamps: cast iron, a swan neck arm, a flat lantern. (Not in
+    // their own shadow maps: the light is inside the lantern.)
+    if (lampPass_ == 0) {
         const glm::vec3 iron(0.07f, 0.10f, 0.09f);
         auto rod = [&](const glm::vec3& a, const glm::vec3& b, float r) {
             const glm::vec3 d = b - a;
@@ -404,7 +400,30 @@ void Renderer::drawWorld(Shader& s, bool shadowPass, const snake::Game& game, co
     }
 
     // The cottage, the pond, the weather vane.
-    drawScenery(s, shadowPass, drawFn);
+    if (lampPass_ == 0) drawScenery(s, shadowPass, drawFn);
+}
+
+void Renderer::drawTrees(Shader& s, bool shadowPass, const DrawFn& drawFn)
+{
+    const glm::mat4& viewProj = shadowPass ? lightViewProj_ : lastViewProj_;
+    auto draw = [&](const Mesh& mesh, const glm::mat4& model, int material, const glm::vec3& color) {
+        drawFn(mesh, model, material, color, 0.0f, true);
+    };
+    // Trees, bending in the wind.
+    for (const TreeInstance& t : trees_) {
+        const TreeType& type = treeTypes_[static_cast<size_t>(t.type)];
+        {
+            const float h = type.height * t.scale;
+            const glm::vec3 lo(t.pos - glm::vec2(0.6f * h + 1.0f), -0.2f);
+            const glm::vec3 hi(t.pos + glm::vec2(0.6f * h + 1.0f), 1.3f * h + 0.5f);
+            if (!boxVisible(viewProj, lo, hi)) continue;
+        }
+        s.set("uSway", treeSway(t));
+        draw(*type.trunk, t.model, shaders::kMatBark, glm::vec3(1.0f));
+        if (!shadowPass) s.set("uFoliageKind", type.round ? 0 : 1);
+        draw(*type.foliage, t.model, shaders::kMatFoliage, type.round ? t.tint : t.tint * glm::vec3(0.75f, 0.85f, 0.9f));
+    }
+    s.set("uSway", glm::vec4(0.0f));
 }
 
 void Renderer::addPrints(const snake::Visitor& v, VisitorAnim& a)

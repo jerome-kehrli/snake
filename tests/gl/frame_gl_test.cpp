@@ -337,6 +337,38 @@ TEST_F(FrameGl, NightIsDarkerThanDay)
     }
 }
 
+TEST_F(FrameGl, StreetLampsCastShadowsAtNightOnly)
+{
+    // The 3D map: its raised levels stand between the lamps and the ground.
+    auto pair = [](float hour, bool& on) {
+        Scene s;
+        s.map = 1;
+        s.hour = hour;
+        s.quality = Quality::Medium;
+        s.frames = 90;   // (the lamps take 1.6 s to warm up)
+        // The same moment drawn twice: with them, then without.
+        World w(s);
+        const Image a = w.frame();
+        on = w.renderer().lampShadowsOn();
+        w.renderer().setLampShadows(false);
+        const Image b = w.render();
+        EXPECT_TRUE(a.errors.empty());
+        EXPECT_TRUE(b.errors.empty());
+        long long darker = 0;
+        for (size_t i = 0; i < a.rgb.size(); ++i)
+            if (static_cast<int>(a.rgb[i]) + 12 < static_cast<int>(b.rgb[i])) ++darker;
+        return std::make_pair(darker, a.luminance() - b.luminance());
+    };
+    bool on = false;
+    const auto night = pair(1.0f, on);
+    EXPECT_TRUE(on);
+    EXPECT_GT(night.first, 1000) << "no lamp shadow to be seen";
+    EXPECT_LT(night.second, 0.0);
+    const auto day = pair(13.5f, on);
+    EXPECT_FALSE(on);
+    EXPECT_EQ(day.first, 0) << "by day the lamps are off: nothing changes";
+}
+
 TEST_F(FrameGl, NightIsBluerThanDay)
 {
     // The moonlight: the share of blue in the image grows at night.

@@ -227,7 +227,8 @@ The weather is not only there to look nice: it changes the way the game is playe
     and short in winter (8:00 to 17:00).
   - **Street lamps:** one at each corner of the board. They come on one after
     the other at dusk, each lighting its own corner, go off in the morning
-    and also come on in dark storms.
+    and also come on in dark storms. They cast shadows too (medium and high
+    quality): the snake, the trees, the raised levels.
 
 ### Around the board
 
